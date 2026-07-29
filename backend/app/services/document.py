@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 import uuid
 from datetime import datetime, timezone
@@ -10,8 +11,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models.document import Document
+from app.models.knowledge_base import KnowledgeBase
+from app.services.vector_store import delete_document_vectors
 
 DOCUMENT_STATUS_UPLOADED = 'uploaded'
+logger = logging.getLogger(__name__)
 
 
 class DocumentUploadError(ValueError):
@@ -20,8 +24,14 @@ class DocumentUploadError(ValueError):
         self.status_code = status_code
 
 
-def save_uploaded_document(file: UploadFile, session: Session) -> Document:
+def save_uploaded_document(
+    file: UploadFile,
+    knowledge_base_id: uuid.UUID,
+    session: Session,
+) -> Document:
     settings = get_settings()
+    if session.get(KnowledgeBase, knowledge_base_id) is None:
+        raise DocumentUploadError('知识库不存在。', status_code=404)
     original_name = Path(file.filename or '').name
     if not original_name:
         raise DocumentUploadError('文件名不能为空。')
@@ -62,6 +72,7 @@ def save_uploaded_document(file: UploadFile, session: Session) -> Document:
         raise
 
     document = Document(
+        knowledge_base_id=knowledge_base_id,
         original_name=original_name,
         storage_key=storage_key,
         content_type=file.content_type,
@@ -78,3 +89,21 @@ def save_uploaded_document(file: UploadFile, session: Session) -> Document:
         final_path.unlink(missing_ok=True)
         raise
     return document
+
+
+def delete_document(document: Document, session: Session) -> None:
+    settings = get_settings()
+    upload_path = settings.upload_path.resolve()
+    file_path = (settings.upload_path / document.storage_key).resolve()
+    delete_document_vectors(str(document.id))
+    try:
+        session.delete(document)
+        session.commit()
+    except SQLAlchemyError:
+        session.rollback()
+        raise
+    if file_path.is_relative_to(upload_path):
+        try:
+            file_path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning('删除文档原文件失败：%s', file_path, exc_info=True)

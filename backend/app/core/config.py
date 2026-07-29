@@ -1,4 +1,5 @@
 from functools import lru_cache
+import json
 from pathlib import Path
 from typing import Literal
 
@@ -34,9 +35,28 @@ class Settings(BaseSettings):
     document_upload_read_size_bytes: int = Field(gt=0)
     document_list_default_limit: int = Field(gt=0)
     document_list_max_limit: int = Field(gt=0)
+    document_process_supported_extensions: str
+    document_process_max_pages: int = Field(gt=0)
+
+    text_min_chars_per_page: int = Field(ge=0)
+    text_max_invalid_char_ratio: float = Field(ge=0, le=1)
+    text_file_encodings: str
+    pdf_render_dpi: int = Field(gt=0)
+    ocr_min_confidence: float = Field(ge=0, le=1)
+    chunk_size: int = Field(gt=0)
+    chunk_overlap: int = Field(ge=0)
+    chunk_separators_json: str
+    chunk_integrity_check: bool
 
     chroma_persist_directory: str
     chroma_collection_name: str
+    chroma_distance_metric: Literal['l2', 'ip', 'cosine']
+    chroma_anonymized_telemetry: bool
+
+    embedding_provider: Literal['chroma', 'openai', 'ollama']
+    embedding_model: str
+    embedding_batch_size: int = Field(gt=0)
+    embedding_request_timeout_seconds: float = Field(gt=0)
 
     llm_provider: Literal['openai', 'ollama']
     llm_model: str
@@ -65,6 +85,16 @@ class Settings(BaseSettings):
             )
         if not self.api_v1_prefix.startswith('/'):
             raise ValueError('API_V1_PREFIX 必须以 / 开头。')
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError('CHUNK_OVERLAP 必须小于 CHUNK_SIZE。')
+        try:
+            separators = json.loads(self.chunk_separators_json)
+        except json.JSONDecodeError as exc:
+            raise ValueError('CHUNK_SEPARATORS_JSON 必须是合法 JSON。') from exc
+        if not isinstance(separators, list) or not all(
+            isinstance(separator, str) for separator in separators
+        ):
+            raise ValueError('CHUNK_SEPARATORS_JSON 必须是字符串数组。')
         return self
 
     @property
@@ -86,6 +116,22 @@ class Settings(BaseSettings):
             for extension in self.allowed_document_extensions.split(',')
             if extension.strip()
         }
+
+    @property
+    def document_process_supported_extension_set(self) -> set[str]:
+        return {
+            extension.strip().lower()
+            for extension in self.document_process_supported_extensions.split(',')
+            if extension.strip()
+        }
+
+    @property
+    def text_file_encoding_list(self) -> list[str]:
+        return [encoding.strip() for encoding in self.text_file_encodings.split(',') if encoding.strip()]
+
+    @property
+    def chunk_separator_list(self) -> list[str]:
+        return json.loads(self.chunk_separators_json)
 
     @property
     def max_upload_size_bytes(self) -> int:

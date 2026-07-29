@@ -7,16 +7,19 @@ const router = createRouter({
       path: '/',
       name: 'status',
       component: () => import('../views/StatusView.vue'),
+      meta: { title: '系统状态', workspace: true },
     },
     {
       path: '/documents',
       name: 'documents',
       component: () => import('../views/DocumentsView.vue'),
+      meta: { title: '文档管理', workspace: true },
     },
     {
       path: '/knowledge-bases',
       name: 'knowledge-bases',
       component: () => import('../views/KnowledgeBasesView.vue'),
+      meta: { title: '知识库管理', workspace: true },
     },
   ],
 })
