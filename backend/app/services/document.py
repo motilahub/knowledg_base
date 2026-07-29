@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models.document import Document
 
-UPLOAD_READ_SIZE = 1024 * 1024
 DOCUMENT_STATUS_UPLOADED = 'uploaded'
 
 
@@ -46,7 +45,7 @@ def save_uploaded_document(file: UploadFile, session: Session) -> Document:
     file_size = 0
     try:
         with temporary_path.open('xb') as target:
-            while chunk := file.file.read(UPLOAD_READ_SIZE):
+            while chunk := file.file.read(settings.document_upload_read_size_bytes):
                 file_size += len(chunk)
                 if file_size > settings.max_upload_size_bytes:
                     raise DocumentUploadError(

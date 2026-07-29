@@ -4,12 +4,14 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.db.session import get_db_session
 from app.models.document import Document
 from app.schemas.document import DocumentResponse
 from app.services.document import DocumentUploadError, save_uploaded_document
 
 router = APIRouter()
+settings = get_settings()
 
 
 @router.post('/upload', response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
@@ -26,7 +28,11 @@ def upload_document(
 @router.get('', response_model=list[DocumentResponse])
 def list_documents(
     offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=100, ge=1, le=100),
+    limit: int = Query(
+        default=settings.document_list_default_limit,
+        ge=1,
+        le=settings.document_list_max_limit,
+    ),
     session: Session = Depends(get_db_session),
 ) -> list[Document]:
     statement = (
@@ -50,4 +56,3 @@ def get_document(
             detail='文档不存在。',
         )
     return document
-

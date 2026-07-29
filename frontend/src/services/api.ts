@@ -1,7 +1,6 @@
 import axios from 'axios'
 
 export const api = axios.create({
-  baseURL: '/api/v1',
-  timeout: 10_000,
+  baseURL: __API_V1_PREFIX__,
+  timeout: __FRONTEND_API_TIMEOUT_MS__,
 })
-

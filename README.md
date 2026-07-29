@@ -2,6 +2,16 @@
 
 基于 Vue 3、FastAPI、PostgreSQL、Chroma、OpenAI/Ollama 和 PaddleOCR 的知识库项目骨架。
 
+## 配置
+
+根目录 `.env` 是系统唯一运行配置源，后端、Vite、前端公开配置和管理脚本均从该文件读取。首次运行：
+
+```bash
+cp .env.example .env
+```
+
+`.env.example` 包含完整配置项但不包含真实密码或密钥。缺少必填配置时系统会直接报错，不会使用代码内默认值。
+
 ## 目录
 
 ```text

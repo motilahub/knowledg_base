@@ -4,14 +4,20 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-RUNTIME_DIR="${PROJECT_ROOT}/.runtime"
-LOG_DIR="${RUNTIME_DIR}/logs"
+source "${SCRIPT_DIR}/_env.sh"
 
-CONDA_ENV_NAME="${CONDA_ENV_NAME:-py312}"
-BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
-BACKEND_PORT="${BACKEND_PORT:-8000}"
-FRONTEND_HOST="${FRONTEND_HOST:-127.0.0.1}"
-FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+initialize_env_reader
+CONDA_ENV_NAME="$(load_env_value 'CONDA_ENV_NAME')"
+BACKEND_HOST="$(load_env_value 'APP_HOST')"
+BACKEND_PORT="$(load_positive_integer 'APP_PORT')"
+FRONTEND_HOST="$(load_env_value 'FRONTEND_HOST')"
+FRONTEND_PORT="$(load_positive_integer 'FRONTEND_PORT')"
+API_V1_PREFIX="$(load_env_value 'API_V1_PREFIX')"
+RUNTIME_DIR="$(resolve_project_path "$(load_env_value 'RUNTIME_DIRECTORY')")"
+STARTUP_WAIT_ATTEMPTS="$(load_positive_integer 'STARTUP_WAIT_ATTEMPTS')"
+STARTUP_HEALTH_TIMEOUT_SECONDS="$(load_positive_number 'STARTUP_HEALTH_TIMEOUT_SECONDS')"
+STARTUP_LOG_TAIL_LINES="$(load_positive_integer 'STARTUP_LOG_TAIL_LINES')"
+LOG_DIR="${RUNTIME_DIR}/logs"
 
 BACKEND_PID_FILE="${RUNTIME_DIR}/backend.pid"
 FRONTEND_PID_FILE="${RUNTIME_DIR}/frontend.pid"
@@ -63,15 +69,17 @@ wait_for_url() {
     local log_file="$3"
     local attempt
 
-    for attempt in {1..30}; do
-        if curl --fail --silent --show-error --max-time 2 "${url}" >/dev/null 2>&1; then
+    for ((attempt = 1; attempt <= STARTUP_WAIT_ATTEMPTS; attempt++)); do
+        if curl --fail --silent --show-error \
+            --max-time "${STARTUP_HEALTH_TIMEOUT_SECONDS}" \
+            "${url}" >/dev/null 2>&1; then
             return 0
         fi
         sleep 1
     done
 
     log "${service_name} 未在预期时间内就绪，最近日志如下："
-    tail -n 20 "${log_file}" 2>/dev/null || true
+    tail -n "${STARTUP_LOG_TAIL_LINES}" "${log_file}" 2>/dev/null || true
     return 1
 }
 
@@ -128,7 +136,7 @@ start_backend() {
         --host "${BACKEND_HOST}" \
         --port "${BACKEND_PORT}"
 
-    if ! wait_for_url '后端' "http://${BACKEND_HOST}:${BACKEND_PORT}/api/v1/health" "${BACKEND_LOG_FILE}"; then
+    if ! wait_for_url '后端' "http://${BACKEND_HOST}:${BACKEND_PORT}${API_V1_PREFIX}/health" "${BACKEND_LOG_FILE}"; then
         exit 1
     fi
     log "后端启动成功：http://${BACKEND_HOST}:${BACKEND_PORT}"
@@ -153,10 +161,7 @@ start_frontend() {
         "${FRONTEND_PID_FILE}" \
         "${FRONTEND_LOG_FILE}" \
         "${PROJECT_ROOT}/frontend" \
-        "${vite_bin}" \
-        --host "${FRONTEND_HOST}" \
-        --port "${FRONTEND_PORT}" \
-        --strictPort
+        "${vite_bin}"
 
     if ! wait_for_url '前端' "http://${FRONTEND_HOST}:${FRONTEND_PORT}" "${FRONTEND_LOG_FILE}"; then
         exit 1

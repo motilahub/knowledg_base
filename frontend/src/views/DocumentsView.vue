@@ -13,6 +13,8 @@ const documents = ref<DocumentRecord[]>([])
 const loading = ref(false)
 const uploading = ref(false)
 const AUploadDragger = Upload.Dragger
+const uploadAccept = __ALLOWED_DOCUMENT_EXTENSIONS__
+const uploadHint = `单个文件不超过 ${__MAX_UPLOAD_SIZE_MB__} MB`
 
 const columns = [
   { title: '文件名', dataIndex: 'original_name', key: 'original_name' },
@@ -36,7 +38,7 @@ function formatFileSize(size: number) {
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
+    timeZone: __APP_TIMEZONE__,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -105,7 +107,7 @@ onMounted(loadDocuments)
 
     <a-upload-dragger
       name="file"
-      accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.png,.jpg,.jpeg"
+      :accept="uploadAccept"
       :custom-request="uploadDocument"
       :disabled="uploading"
       :show-upload-list="false"
@@ -113,7 +115,7 @@ onMounted(loadDocuments)
     >
       <p class="ant-upload-drag-icon"><InboxOutlined /></p>
       <p class="ant-upload-text">上传文档</p>
-      <p class="ant-upload-hint">PDF、Office、TXT 或图片，单个文件不超过 50 MB</p>
+      <p class="ant-upload-hint">{{ uploadHint }}</p>
     </a-upload-dragger>
 
     <div class="document-list">

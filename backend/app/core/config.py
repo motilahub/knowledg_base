@@ -2,49 +2,82 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-BACKEND_DIR = Path(__file__).resolve().parents[2]
-PROJECT_DIR = BACKEND_DIR.parent
+PROJECT_DIR = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
-    app_name: str = 'Knowledge Base'
-    app_env: str = 'development'
-    app_host: str = '127.0.0.1'
-    app_port: int = 8000
-    cors_origins: str = 'http://localhost:5173,http://127.0.0.1:5173'
+    app_name: str
+    app_env: str
+    app_host: str
+    app_port: int = Field(gt=0, le=65535)
+    app_version: str
+    api_v1_prefix: str
+    api_docs_url: str
+    api_redoc_url: str
+    app_timezone: str
 
-    database_url: str = (
-        'postgresql+psycopg://postgres:postgres@localhost:5433/knowledge_base'
-    )
-    upload_directory: str = str(PROJECT_DIR / 'data' / 'uploads')
-    max_upload_size_mb: int = 50
-    allowed_document_extensions: str = (
-        '.pdf,.doc,.docx,.xls,.xlsx,.txt,.png,.jpg,.jpeg'
-    )
+    cors_origins: str
+    cors_allow_credentials: bool
+    cors_allow_methods: str
+    cors_allow_headers: str
 
-    chroma_persist_directory: str = str(PROJECT_DIR / 'data' / 'chroma')
-    chroma_collection_name: str = 'knowledge_chunks'
+    database_url: str
+    database_pool_pre_ping: bool
+    database_pool_recycle_seconds: int = Field(gt=0)
 
-    llm_provider: Literal['openai', 'ollama'] = 'openai'
-    llm_model: str = 'gpt-4.1-mini'
-    openai_api_key: str = ''
-    openai_base_url: str = 'https://api.openai.com/v1'
-    ollama_base_url: str = 'http://localhost:11434'
-    ollama_model: str = 'qwen2.5:7b'
+    upload_directory: str
+    max_upload_size_mb: int = Field(gt=0)
+    allowed_document_extensions: str
+    document_upload_read_size_bytes: int = Field(gt=0)
+    document_list_default_limit: int = Field(gt=0)
+    document_list_max_limit: int = Field(gt=0)
 
-    paddleocr_language: str = 'ch'
+    chroma_persist_directory: str
+    chroma_collection_name: str
+
+    llm_provider: Literal['openai', 'ollama']
+    llm_model: str
+    llm_request_timeout_seconds: float = Field(gt=0)
+    llm_default_temperature: float = Field(ge=0, le=2)
+    openai_api_key: str
+    openai_base_url: str
+    ollama_base_url: str
+    ollama_model: str
+
+    paddleocr_language: str
+    paddleocr_use_angle_cls: bool
+    paddleocr_show_log: bool
 
     model_config = SettingsConfigDict(
-        env_file=(PROJECT_DIR / '.env', BACKEND_DIR / '.env'),
+        env_file=PROJECT_DIR / '.env',
         env_file_encoding='utf-8',
         extra='ignore',
     )
 
+    @model_validator(mode='after')
+    def validate_related_settings(self) -> 'Settings':
+        if self.document_list_default_limit > self.document_list_max_limit:
+            raise ValueError(
+                'DOCUMENT_LIST_DEFAULT_LIMIT 不能大于 DOCUMENT_LIST_MAX_LIMIT。'
+            )
+        if not self.api_v1_prefix.startswith('/'):
+            raise ValueError('API_V1_PREFIX 必须以 / 开头。')
+        return self
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(',') if origin.strip()]
+
+    @property
+    def cors_allow_method_list(self) -> list[str]:
+        return [method.strip() for method in self.cors_allow_methods.split(',') if method.strip()]
+
+    @property
+    def cors_allow_header_list(self) -> list[str]:
+        return [header.strip() for header in self.cors_allow_headers.split(',') if header.strip()]
 
     @property
     def allowed_document_extension_set(self) -> set[str]:
@@ -61,6 +94,11 @@ class Settings(BaseSettings):
     @property
     def upload_path(self) -> Path:
         path = Path(self.upload_directory)
+        return path if path.is_absolute() else PROJECT_DIR / path
+
+    @property
+    def chroma_path(self) -> Path:
+        path = Path(self.chroma_persist_directory)
         return path if path.is_absolute() else PROJECT_DIR / path
 
     @property

@@ -30,6 +30,7 @@ async def _openai_chat(messages: list[dict[str, str]], temperature: float) -> Ch
     client = AsyncOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
+        timeout=settings.llm_request_timeout_seconds,
     )
     try:
         response = await client.chat.completions.create(
@@ -53,7 +54,7 @@ async def _ollama_chat(messages: list[dict[str, str]], temperature: float) -> Ch
         'options': {'temperature': temperature},
     }
     try:
-        async with httpx.AsyncClient(timeout=120) as client:
+        async with httpx.AsyncClient(timeout=settings.llm_request_timeout_seconds) as client:
             response = await client.post(
                 f"{settings.ollama_base_url.rstrip('/')}/api/chat",
                 json=request_data,
@@ -68,4 +69,3 @@ async def _ollama_chat(messages: list[dict[str, str]], temperature: float) -> Ch
         model=settings.ollama_model,
         content=data.get('message', {}).get('content', ''),
     )
-

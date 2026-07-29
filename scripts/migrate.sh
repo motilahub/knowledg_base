@@ -4,8 +4,12 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-SQL_OUTPUT_DIR="${PROJECT_ROOT}/.runtime/migrations"
-CONDA_ENV_NAME="${CONDA_ENV_NAME:-py312}"
+source "${SCRIPT_DIR}/_env.sh"
+
+initialize_env_reader
+CONDA_ENV_NAME="$(load_env_value 'CONDA_ENV_NAME')"
+SQL_OUTPUT_DIR="$(resolve_project_path "$(load_env_value 'MIGRATION_SQL_OUTPUT_DIRECTORY')")"
+APP_TIMEZONE="$(load_env_value 'APP_TIMEZONE')"
 PYTHON_BIN=''
 
 log() {
@@ -46,7 +50,7 @@ resolve_output_file() {
         mkdir -p "${SQL_OUTPUT_DIR}"
         printf '%s/alembic_%s.sql' \
             "${SQL_OUTPUT_DIR}" \
-            "$(TZ=Asia/Shanghai date '+%Y%m%d_%H%M%S')"
+            "$(TZ="${APP_TIMEZONE}" date '+%Y%m%d_%H%M%S')"
     elif [[ "${requested_file}" = /* ]]; then
         printf '%s' "${requested_file}"
     else

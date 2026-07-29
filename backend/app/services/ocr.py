@@ -12,9 +12,9 @@ def get_ocr_engine() -> Any:
 
     settings = get_settings()
     return PaddleOCR(
-        use_angle_cls=True,
+        use_angle_cls=settings.paddleocr_use_angle_cls,
         lang=settings.paddleocr_language,
-        show_log=False,
+        show_log=settings.paddleocr_show_log,
     )
 
 
