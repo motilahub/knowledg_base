@@ -1,0 +1,2 @@
+"""Knowledge base backend application."""
+

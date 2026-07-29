@@ -1,0 +1,69 @@
+# Knowledge Base
+
+基于 Vue 3、FastAPI、PostgreSQL、Chroma、OpenAI/Ollama 和 PaddleOCR 的知识库项目骨架。
+
+## 目录
+
+```text
+backend/       FastAPI API 与外部服务适配
+frontend/      Vue 3 管理界面
+data/chroma/   Chroma 本地持久化数据（不提交 Git）
+docs/          设计、开发和操作文档
+```
+
+## 后端启动
+
+项目使用现有 Conda `py312` 环境：
+
+```bash
+conda activate py312
+pip install -r backend/requirements.txt
+cp .env.example .env
+uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+
+接口文档：<http://127.0.0.1:8000/docs>
+
+PostgreSQL 默认连接 `localhost:5433`。请根据本机数据库名称、用户名和密码修改 `.env` 中的 `DATABASE_URL`。
+
+首次启动或模型变化后执行数据库迁移：
+
+```bash
+conda run -n py312 alembic upgrade head
+```
+
+查看迁移状态：
+
+```bash
+conda run -n py312 alembic current
+```
+
+## 一键管理
+
+完成首次依赖安装和 `.env` 配置后，可以在项目根目录运行：
+
+```bash
+./scripts/startup.sh
+./scripts/stop.sh
+./scripts/restart.sh
+```
+
+PID 和运行日志保存在 `.runtime/`，该目录不会提交到 Git。
+
+## 前端启动
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+前端地址：<http://127.0.0.1:5173>
+
+文档页面：<http://127.0.0.1:5173/documents>
+
+当前上传流程只保存原始文件和数据库元数据，不执行 OCR、切片或向量化。
+
+## LLM 协议
+
+在 `.env` 中使用 `LLM_PROVIDER=openai` 或 `LLM_PROVIDER=ollama` 切换协议。OpenAI 兼容服务通过 `OPENAI_BASE_URL` 接入，Ollama 使用原生 `/api/chat` 接口。
