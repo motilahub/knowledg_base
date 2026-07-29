@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import EyeOutlined from '@ant-design/icons-vue/EyeOutlined'
 import DeleteOutlined from '@ant-design/icons-vue/DeleteOutlined'
 import DownOutlined from '@ant-design/icons-vue/DownOutlined'
+import FileTextOutlined from '@ant-design/icons-vue/FileTextOutlined'
 import PlayCircleOutlined from '@ant-design/icons-vue/PlayCircleOutlined'
+import SaveOutlined from '@ant-design/icons-vue/SaveOutlined'
+import SyncOutlined from '@ant-design/icons-vue/SyncOutlined'
 import UploadOutlined from '@ant-design/icons-vue/UploadOutlined'
 import axios from 'axios'
 import { message, Modal } from 'ant-design-vue'
@@ -12,7 +14,9 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../services/api'
 import type {
   DocumentChunkRecord,
+  DocumentContentRecord,
   DocumentListResponse,
+  DocumentPageRecord,
   DocumentRecord,
 } from '../types/document'
 import type { KnowledgeBaseRecord } from '../types/knowledge-base'
@@ -29,9 +33,14 @@ const deletingId = ref<string>()
 const bulkActionLoading = ref(false)
 const selectedRowKeys = ref<string[]>([])
 const chunks = ref<DocumentChunkRecord[]>([])
-const chunksLoading = ref(false)
-const chunksOpen = ref(false)
-const chunkDocumentName = ref('')
+const contentPages = ref<DocumentPageRecord[]>([])
+const contentDrafts = ref<Record<number, string>>({})
+const drawerDocument = ref<DocumentRecord>()
+const drawerOpen = ref(false)
+const drawerTab = ref('content')
+const drawerLoading = ref(false)
+const contentSaving = ref(false)
+const extracting = ref(false)
 const uploadAccept = __ALLOWED_DOCUMENT_EXTENSIONS__
 const uploadHint = `上传文档，单个文件不超过 ${__MAX_UPLOAD_SIZE_MB__} MB`
 const pagination = reactive({
@@ -51,9 +60,11 @@ const columns = [
 ]
 
 const statusDisplay: Record<DocumentRecord['status'], { color: string, text: string }> = {
-  uploaded: { color: 'default', text: '待处理' },
-  processing: { color: 'processing', text: '解析中' },
-  indexing: { color: 'processing', text: '入库中' },
+  uploaded: { color: 'default', text: '待提取' },
+  extracting: { color: 'processing', text: '提取中' },
+  extracted: { color: 'warning', text: '待入库' },
+  processing: { color: 'processing', text: '切片中' },
+  indexing: { color: 'processing', text: '向量化' },
   ready: { color: 'success', text: '已入库' },
   failed: { color: 'error', text: '失败' },
 }
@@ -83,6 +94,10 @@ const rowSelection = computed<TableProps['rowSelection']>(() => ({
 const selectedKnowledgeBase = computed(() =>
   knowledgeBases.value.find(item => item.id === selectedKnowledgeBaseId.value),
 )
+
+const contentDirty = computed(() => contentPages.value.some(
+  page => contentDrafts.value[page.page_number] !== page.content,
+))
 
 function displayStatus(status: DocumentRecord['status']) {
   return statusDisplay[status]
@@ -171,6 +186,7 @@ const uploadDocument: UploadProps['customRequest'] = async (options) => {
   uploading.value = true
   try {
     const { data } = await api.post<DocumentRecord>('/documents/upload', formData, {
+      timeout: __FRONTEND_DOCUMENT_PROCESS_TIMEOUT_MS__,
       onUploadProgress(progressEvent) {
         if (progressEvent.total) {
           options.onProgress?.({ percent: progressEvent.loaded / progressEvent.total * 100 })
@@ -178,7 +194,11 @@ const uploadDocument: UploadProps['customRequest'] = async (options) => {
       },
     })
     options.onSuccess?.(data)
-    void message.success(`${data.original_name} 已上传到 ${selectedKnowledgeBase.value?.name}`)
+    if (data.status === 'failed') {
+      void message.warning(`${data.original_name} 已上传，但内容提取失败`)
+    } else {
+      void message.success(`${data.original_name} 已上传并完成内容提取`)
+    }
     pagination.page = 1
     await loadDocuments()
   } catch (error) {
@@ -197,6 +217,7 @@ async function processItem(document: DocumentRecord) {
       timeout: __FRONTEND_DOCUMENT_PROCESS_TIMEOUT_MS__,
     })
     void message.success(`${document.original_name} 已完成入库`)
+    if (drawerDocument.value?.id === document.id) await loadDrawer(document)
   } catch (error) {
     void message.error(errorMessage(error))
   } finally {
@@ -288,18 +309,82 @@ function handleBulkAction({ key }: { key: string | number }) {
 
 const bulkMenuClick: MenuProps['onClick'] = event => handleBulkAction(event)
 
-async function showChunks(document: DocumentRecord) {
-  chunkDocumentName.value = document.original_name
-  chunksOpen.value = true
-  chunksLoading.value = true
+async function loadDrawer(document: DocumentRecord) {
+  drawerLoading.value = true
   try {
-    const { data } = await api.get<DocumentChunkRecord[]>(`/documents/${document.id}/chunks`)
-    chunks.value = data
+    const [contentResponse, chunksResponse] = await Promise.all([
+      api.get<DocumentContentRecord>(`/documents/${document.id}/content`),
+      api.get<DocumentChunkRecord[]>(`/documents/${document.id}/chunks`),
+    ])
+    contentPages.value = contentResponse.data.pages
+    contentDrafts.value = Object.fromEntries(
+      contentResponse.data.pages.map(page => [page.page_number, page.content]),
+    )
+    chunks.value = chunksResponse.data
   } catch (error) {
     void message.error(errorMessage(error))
   } finally {
-    chunksLoading.value = false
+    drawerLoading.value = false
   }
+}
+
+async function showDocumentDrawer(document: DocumentRecord) {
+  drawerDocument.value = document
+  drawerTab.value = 'content'
+  drawerOpen.value = true
+  await loadDrawer(document)
+}
+
+async function saveContent() {
+  if (!drawerDocument.value || !contentPages.value.length || !contentDirty.value) return
+  contentSaving.value = true
+  try {
+    const { data } = await api.put<DocumentContentRecord>(
+      `/documents/${drawerDocument.value.id}/content`,
+      {
+        pages: contentPages.value.map(page => ({
+          page_number: page.page_number,
+          content: contentDrafts.value[page.page_number],
+        })),
+      },
+    )
+    contentPages.value = data.pages
+    contentDrafts.value = Object.fromEntries(data.pages.map(page => [page.page_number, page.content]))
+    chunks.value = []
+    void message.success('提取内容已保存，请重新入库')
+    await loadDocuments()
+  } catch (error) {
+    void message.error(errorMessage(error))
+  } finally {
+    contentSaving.value = false
+  }
+}
+
+function retryExtraction() {
+  if (!drawerDocument.value) return
+  Modal.confirm({
+    title: '确认重新提取文档内容？',
+    content: '当前校正内容、知识点和向量将被新提取结果替换。',
+    okText: '重新提取',
+    cancelText: '取消',
+    async onOk() {
+      if (!drawerDocument.value) return
+      extracting.value = true
+      try {
+        await api.post(`/documents/${drawerDocument.value.id}/extract`, undefined, {
+          timeout: __FRONTEND_DOCUMENT_PROCESS_TIMEOUT_MS__,
+        })
+        await loadDrawer(drawerDocument.value)
+        await loadDocuments()
+        void message.success('文档内容已重新提取')
+      } catch (error) {
+        void message.error(errorMessage(error))
+        throw error
+      } finally {
+        extracting.value = false
+      }
+    },
+  })
 }
 
 onMounted(async () => {
@@ -396,7 +481,7 @@ onMounted(async () => {
             </a-tooltip>
           </template>
           <template v-else-if="column.key === 'statistics'">
-            <span v-if="record.status === 'ready'">
+            <span v-if="record.total_page_count">
               {{ record.total_page_count }} 页 / OCR {{ record.ocr_page_count }} 页 / {{ record.chunk_count }} 片
             </span>
             <span v-else>-</span>
@@ -404,22 +489,22 @@ onMounted(async () => {
           <template v-else-if="column.key === 'created_at'">{{ formatDate(record.created_at) }}</template>
           <template v-else-if="column.key === 'actions'">
             <a-space>
-              <a-tooltip :title="record.status === 'ready' ? '重新处理' : '解析并入库'">
+              <a-tooltip :title="record.status === 'ready' ? '重新入库' : '切片并入库'">
                 <a-button
                   type="text"
                   :loading="processingId === record.id"
-                  :disabled="Boolean(processingId) || bulkActionLoading"
-                  aria-label="解析并入库"
+                  :disabled="Boolean(processingId) || bulkActionLoading || !record.total_page_count"
+                  aria-label="切片并入库"
                   @click="processItem(record)"
                 ><template #icon><PlayCircleOutlined /></template></a-button>
               </a-tooltip>
-              <a-tooltip title="查看切片">
+              <a-tooltip title="编辑提取内容">
                 <a-button
                   type="text"
-                  :disabled="record.chunk_count === 0"
-                  aria-label="查看切片"
-                  @click="showChunks(record)"
-                ><template #icon><EyeOutlined /></template></a-button>
+                  :disabled="record.status === 'extracting' || record.status === 'processing' || record.status === 'indexing'"
+                  aria-label="编辑提取内容"
+                  @click="showDocumentDrawer(record)"
+                ><template #icon><FileTextOutlined /></template></a-button>
               </a-tooltip>
               <a-popconfirm title="确认删除该文档？" @confirm="removeItem(record)">
                 <a-tooltip title="删除文档">
@@ -427,7 +512,7 @@ onMounted(async () => {
                     type="text"
                     danger
                     :loading="deletingId === record.id"
-                    :disabled="record.status === 'processing' || record.status === 'indexing'"
+                    :disabled="record.status === 'extracting' || record.status === 'processing' || record.status === 'indexing'"
                     aria-label="删除文档"
                   ><template #icon><DeleteOutlined /></template></a-button>
                 </a-tooltip>
@@ -439,15 +524,63 @@ onMounted(async () => {
       </a-table>
     </div>
 
-    <a-drawer v-model:open="chunksOpen" :title="chunkDocumentName" width="min(720px, 92vw)">
-      <a-spin :spinning="chunksLoading">
-        <div v-if="chunks.length" class="chunk-list">
-          <article v-for="chunk in chunks" :key="chunk.id" class="chunk-item">
-            <div class="chunk-meta">知识点 {{ chunk.chunk_index + 1 }} · 第 {{ chunk.page_number }} 页</div>
-            <pre>{{ chunk.content }}</pre>
-          </article>
-        </div>
-        <a-empty v-else description="暂无切片" />
+    <a-drawer
+      v-model:open="drawerOpen"
+      :title="drawerDocument?.original_name"
+      width="min(1080px, 96vw)"
+      class="document-content-drawer"
+    >
+      <template #extra>
+        <a-space>
+          <a-tooltip title="重新读取原文件并覆盖当前内容">
+            <a-button :loading="extracting" @click="retryExtraction">
+              <template #icon><SyncOutlined /></template>
+              重新提取
+            </a-button>
+          </a-tooltip>
+          <a-button
+            type="primary"
+            :loading="contentSaving"
+            :disabled="!contentDirty || !contentPages.length"
+            @click="saveContent"
+          >
+            <template #icon><SaveOutlined /></template>
+            保存
+          </a-button>
+        </a-space>
+      </template>
+      <a-spin :spinning="drawerLoading">
+        <a-tabs v-model:active-key="drawerTab">
+          <a-tab-pane key="content" tab="提取内容">
+            <div v-if="contentPages.length" class="document-page-list">
+              <article v-for="page in contentPages" :key="page.id" class="document-page-editor">
+                <div class="document-page-meta">
+                  <strong>第 {{ page.page_number }} 页</strong>
+                  <a-tag :color="page.source_type === 'ocr' ? 'orange' : 'blue'">
+                    {{ page.source_type === 'ocr' ? 'OCR' : '原生解析' }}
+                  </a-tag>
+                  <span>{{ contentDrafts[page.page_number]?.length || 0 }} 字符</span>
+                </div>
+                <a-textarea
+                  v-model:value="contentDrafts[page.page_number]"
+                  :auto-size="{ minRows: 8, maxRows: 28 }"
+                />
+              </article>
+            </div>
+            <a-empty v-else description="尚未提取文档内容" />
+          </a-tab-pane>
+          <a-tab-pane key="chunks" tab="知识点">
+            <div v-if="chunks.length" class="chunk-list">
+              <article v-for="chunk in chunks" :key="chunk.id" class="chunk-item">
+                <div class="chunk-meta">
+                  知识点 {{ chunk.chunk_index + 1 }} · 第 {{ chunk.page_number }} 页
+                </div>
+                <pre>{{ chunk.content }}</pre>
+              </article>
+            </div>
+            <a-empty v-else description="暂无知识点，请先保存内容并执行入库" />
+          </a-tab-pane>
+        </a-tabs>
       </a-spin>
     </a-drawer>
   </section>

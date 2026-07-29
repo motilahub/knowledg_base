@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class DocumentResponse(BaseModel):
@@ -32,6 +32,44 @@ class DocumentChunkResponse(BaseModel):
     content: str
     content_hash: str
     created_at: datetime
+
+
+class DocumentPageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    document_id: uuid.UUID
+    page_number: int
+    source_type: str
+    original_content: str
+    content: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class DocumentContentResponse(BaseModel):
+    document_id: uuid.UUID
+    original_name: str
+    status: str
+    pages: list[DocumentPageResponse]
+
+
+class DocumentPageUpdate(BaseModel):
+    page_number: int = Field(ge=1)
+    content: str
+
+
+class DocumentContentUpdate(BaseModel):
+    pages: list[DocumentPageUpdate] = Field(min_length=1)
+
+    @model_validator(mode='after')
+    def validate_pages(self) -> 'DocumentContentUpdate':
+        page_numbers = [page.page_number for page in self.pages]
+        if len(page_numbers) != len(set(page_numbers)):
+            raise ValueError('页码不能重复。')
+        if not any(page.content.strip() for page in self.pages):
+            raise ValueError('提取内容不能为空。')
+        return self
 
 
 class DocumentPagination(BaseModel):

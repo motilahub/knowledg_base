@@ -1,15 +1,33 @@
 .DS_Store
+.AppleDouble
+.idea/
+.vscode/
 .env
+.env.*
+!.env.example
 .venv/
+venv/
 __pycache__/
 *.py[cod]
+.coverage
+.coverage.*
+.mypy_cache/
 .pytest_cache/
 .ruff_cache/
+.tox/
+.nox/
+.hypothesis/
+.ipynb_checkpoints/
 .runtime/
+*.log
 
 frontend/node_modules/
 frontend/dist/
 frontend/.npm-cache/
+frontend/.vite/
+frontend/coverage/
 
 data/chroma/
 data/uploads/
+
+ref/

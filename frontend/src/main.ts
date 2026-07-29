@@ -17,6 +17,7 @@ import {
   Space,
   Spin,
   Table,
+  Tabs,
   Tag,
   Tooltip,
   Upload,
@@ -47,6 +48,7 @@ app.use(Select)
 app.use(Space)
 app.use(Spin)
 app.use(Table)
+app.use(Tabs)
 app.use(Tag)
 app.use(Tooltip)
 app.use(Upload)

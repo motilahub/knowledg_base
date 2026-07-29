@@ -5,11 +5,11 @@ from datetime import datetime, timezone
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
+from app.services.document_content import list_document_pages
 from app.services.chunking import split_pages
-from app.services.document_parser import parse_document
+from app.services.document_parser import ParsedPage
 from app.services.embedding import create_embeddings
 from app.services.vector_store import replace_document_vectors
 
@@ -23,25 +23,32 @@ def process_document(
     session: Session,
     report: Callable[[str], None] | None = None,
 ) -> Document:
-    settings = get_settings()
+    stored_pages = list_document_pages(document.id, session)
+    if not stored_pages:
+        raise DocumentProcessingError('文档尚未提取内容，请先重新提取。')
+    pages = [
+        ParsedPage(
+            page_number=page.page_number,
+            text=page.content,
+            used_ocr=page.source_type == 'ocr',
+        )
+        for page in stored_pages
+        if page.content.strip()
+    ]
+    if not pages:
+        raise DocumentProcessingError('保存的文档内容为空，无法入库。')
     document.status = 'processing'
     document.error_message = None
     session.commit()
 
     try:
-        path = (settings.upload_path / document.storage_key).resolve()
-        upload_path = settings.upload_path.resolve()
-        if not path.is_relative_to(upload_path) or not path.is_file():
-            raise DocumentProcessingError('原始文件不存在或存储路径无效。')
-
-        pages = parse_document(path)
         if report:
             report(
-                f'解析完成：{len(pages)} 页，OCR {sum(page.used_ocr for page in pages)} 页。'
+                f'读取已保存内容：{len(pages)} 页，OCR 来源 {sum(page.used_ocr for page in pages)} 页。'
             )
             for page in pages:
                 source = 'OCR' if page.used_ocr else '原生文本'
-                report(f'\n=== 解析结果：第 {page.page_number} 页（{source}）===\n{page.text}')
+                report(f'\n=== 已保存内容：第 {page.page_number} 页（{source}）===\n{page.text}')
         split_chunks = split_pages(pages)
         if report:
             report(f'\n切片完成：共 {len(split_chunks)} 个知识点。')
