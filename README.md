@@ -38,6 +38,17 @@ conda run -n py312 alembic upgrade head
 conda run -n py312 alembic current
 ```
 
+也可以统一使用迁移脚本：
+
+```bash
+./scripts/migrate.sh
+./scripts/migrate.sh create "变更说明"
+./scripts/migrate.sh check
+./scripts/migrate.sh sql base:head
+```
+
+无参数执行会将数据库升级到 `head`，并检查模型与迁移是否一致。生成新迁移后应先检查迁移文件，再执行无参数命令应用变更。
+
 ## 一键管理
 
 完成首次依赖安装和 `.env` 配置后，可以在项目根目录运行：
