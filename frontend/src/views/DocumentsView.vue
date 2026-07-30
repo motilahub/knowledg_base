@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import DeleteOutlined from '@ant-design/icons-vue/DeleteOutlined'
 import DownOutlined from '@ant-design/icons-vue/DownOutlined'
-import FileTextOutlined from '@ant-design/icons-vue/FileTextOutlined'
 import PlayCircleOutlined from '@ant-design/icons-vue/PlayCircleOutlined'
 import SaveOutlined from '@ant-design/icons-vue/SaveOutlined'
 import SyncOutlined from '@ant-design/icons-vue/SyncOutlined'
@@ -10,6 +9,7 @@ import axios from 'axios'
 import { message, Modal } from 'ant-design-vue'
 import type { MenuProps, TablePaginationConfig, TableProps, UploadProps } from 'ant-design-vue'
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 
 import { api } from '../services/api'
 import type {
@@ -21,6 +21,7 @@ import type {
 } from '../types/document'
 import type { KnowledgeBaseRecord } from '../types/knowledge-base'
 
+const route = useRoute()
 const documents = ref<DocumentRecord[]>([])
 const knowledgeBases = ref<KnowledgeBaseRecord[]>([])
 const selectedKnowledgeBaseId = ref<string>()
@@ -56,7 +57,7 @@ const columns = [
   { title: '状态', dataIndex: 'status', key: 'status', width: 100 },
   { title: '处理结果', key: 'statistics', width: 190 },
   { title: '上传时间', dataIndex: 'created_at', key: 'created_at', width: 180 },
-  { title: '操作', key: 'actions', width: 160, fixed: 'right' },
+  { title: '操作', key: 'actions', width: 120, fixed: 'right' },
 ]
 
 const statusDisplay: Record<DocumentRecord['status'], { color: string, text: string }> = {
@@ -123,9 +124,16 @@ function formatDate(value: string) {
 }
 
 async function loadKnowledgeBases() {
-  const { data } = await api.get<KnowledgeBaseRecord[]>('/knowledge-bases')
+  const { data } = await api.get<KnowledgeBaseRecord[]>('/knowledge-bases/options')
   knowledgeBases.value = data
-  if (!selectedKnowledgeBaseId.value && data.length) selectedKnowledgeBaseId.value = data[0].id
+  const queryKnowledgeBaseId = Array.isArray(route.query.knowledge_base_id)
+    ? route.query.knowledge_base_id[0]
+    : route.query.knowledge_base_id
+  if (queryKnowledgeBaseId && data.some(item => item.id === queryKnowledgeBaseId)) {
+    selectedKnowledgeBaseId.value = queryKnowledgeBaseId
+  } else if (!selectedKnowledgeBaseId.value && data.length) {
+    selectedKnowledgeBaseId.value = data[0].id
+  }
 }
 
 async function loadDocuments() {
@@ -335,6 +343,21 @@ async function showDocumentDrawer(document: DocumentRecord) {
   await loadDrawer(document)
 }
 
+function customRow(document: DocumentRecord) {
+  return {
+    onClick: (event: MouseEvent) => {
+      if (!(event.target instanceof HTMLElement)) return
+      if (
+        event.target.closest(
+          'button, a, input, textarea, [role="checkbox"], .ant-checkbox-wrapper, '
+          + '.ant-table-selection-column, .ant-dropdown, .ant-pagination',
+        )
+      ) return
+      void showDocumentDrawer(document)
+    },
+  }
+}
+
 async function saveContent() {
   if (!drawerDocument.value || !contentPages.value.length || !contentDirty.value) return
   contentSaving.value = true
@@ -411,17 +434,14 @@ onMounted(async () => {
               :show-upload-list="false"
             >
               <a-button type="primary" :loading="uploading" :disabled="!selectedKnowledgeBaseId">
-                <template #icon><UploadOutlined /></template>
-                上传文档
+                <!-- <template #icon><UploadOutlined /></template> -->
+                上传
               </a-button>
             </a-upload>
           </a-tooltip>
-          <span v-if="selectedRowKeys.length" class="selection-count">
-            已选择 {{ selectedRowKeys.length }} 项
-          </span>
           <a-dropdown :disabled="!selectedRowKeys.length || bulkActionLoading">
             <a-button :disabled="!selectedRowKeys.length" :loading="bulkActionLoading">
-              动作
+              批量操作
               <DownOutlined />
             </a-button>
             <template #overlay>
@@ -432,6 +452,9 @@ onMounted(async () => {
               </a-menu>
             </template>
           </a-dropdown>
+          <span v-if="selectedRowKeys.length" class="selection-count">
+            已选择 {{ selectedRowKeys.length }} 项
+          </span>
         </div>
 
         <div class="document-table-filters">
@@ -468,6 +491,7 @@ onMounted(async () => {
         :pagination="tablePagination"
         :row-selection="rowSelection"
         :scroll="{ x: 1200 }"
+        :custom-row="customRow"
         @change="handleTableChange"
       >
         <template #bodyCell="{ column, record, index }">
@@ -497,14 +521,6 @@ onMounted(async () => {
                   aria-label="切片并入库"
                   @click="processItem(record)"
                 ><template #icon><PlayCircleOutlined /></template></a-button>
-              </a-tooltip>
-              <a-tooltip title="编辑提取内容">
-                <a-button
-                  type="text"
-                  :disabled="record.status === 'extracting' || record.status === 'processing' || record.status === 'indexing'"
-                  aria-label="编辑提取内容"
-                  @click="showDocumentDrawer(record)"
-                ><template #icon><FileTextOutlined /></template></a-button>
               </a-tooltip>
               <a-popconfirm title="确认删除该文档？" @confirm="removeItem(record)">
                 <a-tooltip title="删除文档">

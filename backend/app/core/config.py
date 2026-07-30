@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     document_upload_read_size_bytes: int = Field(gt=0)
     document_list_default_limit: int = Field(gt=0)
     document_list_max_limit: int = Field(gt=0)
+    knowledge_base_list_default_limit: int = Field(gt=0)
+    knowledge_base_list_max_limit: int = Field(gt=0)
     document_process_supported_extensions: str
     document_process_max_pages: int = Field(gt=0)
 
@@ -82,6 +84,11 @@ class Settings(BaseSettings):
         if self.document_list_default_limit > self.document_list_max_limit:
             raise ValueError(
                 'DOCUMENT_LIST_DEFAULT_LIMIT 不能大于 DOCUMENT_LIST_MAX_LIMIT。'
+            )
+        if self.knowledge_base_list_default_limit > self.knowledge_base_list_max_limit:
+            raise ValueError(
+                'KNOWLEDGE_BASE_LIST_DEFAULT_LIMIT 不能大于 '
+                'KNOWLEDGE_BASE_LIST_MAX_LIMIT。'
             )
         if not self.api_v1_prefix.startswith('/'):
             raise ValueError('API_V1_PREFIX 必须以 / 开头。')

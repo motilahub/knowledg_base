@@ -9,6 +9,10 @@ class KnowledgeBaseCreate(BaseModel):
     description: str | None = Field(default=None, max_length=1000)
 
 
+class KnowledgeBaseUpdate(KnowledgeBaseCreate):
+    pass
+
+
 class KnowledgeBaseResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -18,3 +22,14 @@ class KnowledgeBaseResponse(BaseModel):
     document_count: int = 0
     created_at: datetime
     updated_at: datetime
+
+
+class KnowledgeBasePagination(BaseModel):
+    page: int
+    page_size: int
+    total: int
+
+
+class KnowledgeBaseListResponse(BaseModel):
+    items: list[KnowledgeBaseResponse]
+    pagination: KnowledgeBasePagination

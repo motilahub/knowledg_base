@@ -12,3 +12,5 @@ declare const __ALLOWED_DOCUMENT_EXTENSIONS__: string
 declare const __MAX_UPLOAD_SIZE_MB__: number
 declare const __DOCUMENT_LIST_DEFAULT_PAGE_SIZE__: number
 declare const __DOCUMENT_LIST_PAGE_SIZE_OPTIONS__: number[]
+declare const __KNOWLEDGE_BASE_LIST_DEFAULT_PAGE_SIZE__: number
+declare const __KNOWLEDGE_BASE_LIST_PAGE_SIZE_OPTIONS__: number[]

@@ -64,6 +64,12 @@ export default defineConfig(({ mode }) => {
       __DOCUMENT_LIST_PAGE_SIZE_OPTIONS__: JSON.stringify(
         positiveIntegerList(env, 'DOCUMENT_LIST_PAGE_SIZE_OPTIONS'),
       ),
+      __KNOWLEDGE_BASE_LIST_DEFAULT_PAGE_SIZE__: JSON.stringify(
+        positiveInteger(env, 'KNOWLEDGE_BASE_LIST_DEFAULT_LIMIT'),
+      ),
+      __KNOWLEDGE_BASE_LIST_PAGE_SIZE_OPTIONS__: JSON.stringify(
+        positiveIntegerList(env, 'KNOWLEDGE_BASE_LIST_PAGE_SIZE_OPTIONS'),
+      ),
     },
     server: {
       host: requiredValue(env, 'FRONTEND_HOST'),

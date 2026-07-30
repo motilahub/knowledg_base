@@ -329,6 +329,17 @@ body,
   width: 280px;
 }
 
+.knowledge-base-search {
+  width: 320px;
+}
+
+.knowledge-base-description {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .selection-count {
   color: #64748b;
   font-size: 13px;
@@ -414,7 +425,8 @@ body,
   background: #f0f7ff;
 }
 
-.documents-workspace .document-list {
+.documents-workspace .document-list,
+.knowledge-bases-workspace .document-list {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -422,7 +434,8 @@ body,
   border-radius: 0;
 }
 
-.documents-workspace .document-list > .ant-table-wrapper {
+.documents-workspace .document-list > .ant-table-wrapper,
+.knowledge-bases-workspace .document-list > .ant-table-wrapper {
   flex: 1 1 auto;
   min-height: 0;
   padding: 0 20px 16px;
@@ -486,11 +499,13 @@ body,
 
   .knowledge-base-select,
   .document-status-select,
-  .document-search {
+  .document-search,
+  .knowledge-base-search {
     width: 100%;
   }
 
-  .documents-workspace .document-list > .ant-table-wrapper {
+  .documents-workspace .document-list > .ant-table-wrapper,
+  .knowledge-bases-workspace .document-list > .ant-table-wrapper {
     padding: 0 12px 12px;
   }
 }

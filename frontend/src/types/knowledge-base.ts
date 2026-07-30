@@ -6,3 +6,12 @@ export interface KnowledgeBaseRecord {
   created_at: string
   updated_at: string
 }
+
+export interface KnowledgeBaseListResponse {
+  items: KnowledgeBaseRecord[]
+  pagination: {
+    page: number
+    page_size: number
+    total: number
+  }
+}
