@@ -25,7 +25,7 @@ const router = createRouter({
       path: '/chat',
       name: 'chat',
       component: () => import('../views/ChatView.vue'),
-      meta: { title: 'AI 知识库问答', workspace: true },
+      meta: { title: '政策问询', workspace: true },
     },
   ],
 })

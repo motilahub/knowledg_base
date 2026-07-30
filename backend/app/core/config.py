@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     rag_context_max_chars: int = Field(gt=0)
     rag_history_max_messages: int = Field(gt=0)
     rag_citation_snippet_max_chars: int = Field(gt=0)
+    rag_conversation_list_limit: int = Field(gt=0)
 
     llm_provider: Literal['openai', 'ollama']
     llm_model: str

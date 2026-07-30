@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.ai_chat import AiChatConversation
     from app.models.document import Document
 
 
@@ -30,4 +31,7 @@ class KnowledgeBase(Base):
     )
 
     documents: Mapped[list['Document']] = relationship(back_populates='knowledge_base')
-
+    chat_conversations: Mapped[list['AiChatConversation']] = relationship(
+        back_populates='knowledge_base',
+        cascade='all, delete-orphan',
+    )

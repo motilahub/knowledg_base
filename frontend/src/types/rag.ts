@@ -28,3 +28,36 @@ export interface RagAnswerResponse {
   citations: RagCitation[]
   evaluation: RagScoreSummary
 }
+
+export interface RagConversationSummary {
+  id: string
+  knowledge_base_id: string
+  knowledge_base_name: string
+  title: string
+  message_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface RagConversationMessage {
+  id: string
+  sequence: number
+  role: 'user' | 'assistant'
+  content: string
+  citations: RagCitation[]
+  evaluation: RagScoreSummary | null
+  provider: 'openai' | 'ollama' | null
+  model: string | null
+  created_at: string
+}
+
+export interface RagConversationDetail extends RagConversationSummary {
+  messages: RagConversationMessage[]
+}
+
+export interface RagConversationAnswerResponse extends RagAnswerResponse {
+  conversation_id: string
+  conversation_title: string
+  user_message_id: string
+  assistant_message_id: string
+}

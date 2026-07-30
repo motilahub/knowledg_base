@@ -56,7 +56,7 @@ function handleSiderBreakpoint(broken: boolean) {
       >
         <a-menu-item key="chat">
           <template #icon><MessageOutlined /></template>
-          开始问询
+          政策问询
         </a-menu-item>
         <a-menu-item key="documents">
           <template #icon><FileTextOutlined /></template>

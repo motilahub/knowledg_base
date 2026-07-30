@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import DeleteOutlined from '@ant-design/icons-vue/DeleteOutlined'
 import FileSearchOutlined from '@ant-design/icons-vue/FileSearchOutlined'
+import HistoryOutlined from '@ant-design/icons-vue/HistoryOutlined'
+import MenuFoldOutlined from '@ant-design/icons-vue/MenuFoldOutlined'
+import MenuUnfoldOutlined from '@ant-design/icons-vue/MenuUnfoldOutlined'
 import PlusOutlined from '@ant-design/icons-vue/PlusOutlined'
 import RobotOutlined from '@ant-design/icons-vue/RobotOutlined'
 import SendOutlined from '@ant-design/icons-vue/SendOutlined'
@@ -10,7 +14,13 @@ import { nextTick, onMounted, ref } from 'vue'
 
 import { api } from '../services/api'
 import type { KnowledgeBaseRecord } from '../types/knowledge-base'
-import type { RagAnswerResponse, RagCitation, RagScoreSummary } from '../types/rag'
+import type {
+  RagCitation,
+  RagConversationAnswerResponse,
+  RagConversationDetail,
+  RagConversationSummary,
+  RagScoreSummary,
+} from '../types/rag'
 
 interface ConversationMessage {
   id: string
@@ -23,6 +33,12 @@ interface ConversationMessage {
 
 const knowledgeBases = ref<KnowledgeBaseRecord[]>([])
 const selectedKnowledgeBaseId = ref<string>()
+const conversations = ref<RagConversationSummary[]>([])
+const activeConversationId = ref<string>()
+const historyCollapsed = ref(false)
+const historyDrawerOpen = ref(false)
+const historyLoading = ref(false)
+const conversationLoading = ref(false)
 const messages = ref<ConversationMessage[]>([])
 const draft = ref('')
 const answering = ref(false)
@@ -31,6 +47,14 @@ const activeCitations = ref<RagCitation[]>([])
 const activeEvaluation = ref<RagScoreSummary>()
 const citationDrawerOpen = ref(false)
 const selectedCitation = ref<RagCitation>()
+
+const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: __APP_TIMEZONE__,
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+})
 
 const confidenceDisplay = {
   high: { text: '高', color: 'green' },
@@ -44,6 +68,29 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : '请求失败'
 }
 
+function formatDateTime(value: string) {
+  return dateTimeFormatter.format(new Date(value))
+}
+
+async function loadConversations() {
+  const knowledgeBaseId = selectedKnowledgeBaseId.value
+  if (!knowledgeBaseId) {
+    conversations.value = []
+    return
+  }
+  historyLoading.value = true
+  try {
+    const { data } = await api.get<RagConversationSummary[]>('/rag/conversations', {
+      params: { knowledge_base_id: knowledgeBaseId },
+    })
+    if (selectedKnowledgeBaseId.value === knowledgeBaseId) conversations.value = data
+  } catch (error) {
+    void message.error(errorMessage(error))
+  } finally {
+    historyLoading.value = false
+  }
+}
+
 async function loadKnowledgeBases() {
   try {
     const { data } = await api.get<KnowledgeBaseRecord[]>('/knowledge-bases/options')
@@ -51,12 +98,14 @@ async function loadKnowledgeBases() {
     if (!selectedKnowledgeBaseId.value && data.length) {
       selectedKnowledgeBaseId.value = data[0].id
     }
+    await loadConversations()
   } catch (error) {
     void message.error(errorMessage(error))
   }
 }
 
-function newConversation() {
+function clearConversation() {
+  activeConversationId.value = undefined
   messages.value = []
   activeCitations.value = []
   activeEvaluation.value = undefined
@@ -64,14 +113,73 @@ function newConversation() {
   draft.value = ''
 }
 
-function handleKnowledgeBaseChange() {
-  newConversation()
+function newConversation() {
+  clearConversation()
+  historyDrawerOpen.value = false
+}
+
+async function handleKnowledgeBaseChange() {
+  clearConversation()
+  await loadConversations()
+}
+
+async function selectConversation(conversationId: string) {
+  if (answering.value || conversationId === activeConversationId.value) {
+    historyDrawerOpen.value = false
+    return
+  }
+  conversationLoading.value = true
+  try {
+    const { data } = await api.get<RagConversationDetail>(
+      `/rag/conversations/${conversationId}`,
+    )
+    selectedKnowledgeBaseId.value = data.knowledge_base_id
+    activeConversationId.value = data.id
+    messages.value = data.messages.map(item => ({
+      id: item.id,
+      role: item.role,
+      content: item.content,
+      citations: item.citations,
+      evaluation: item.evaluation ?? undefined,
+      model: item.model ?? undefined,
+    }))
+    const latestAssistant = [...data.messages].reverse().find(item => item.role === 'assistant')
+    activeCitations.value = latestAssistant?.citations ?? []
+    activeEvaluation.value = latestAssistant?.evaluation ?? undefined
+    historyDrawerOpen.value = false
+    await scrollToBottom()
+  } catch (error) {
+    void message.error(errorMessage(error))
+  } finally {
+    conversationLoading.value = false
+  }
+}
+
+async function deleteConversation(conversationId: string) {
+  try {
+    await api.delete(`/rag/conversations/${conversationId}`)
+    if (activeConversationId.value === conversationId) clearConversation()
+    await loadConversations()
+    void message.success('对话已删除')
+  } catch (error) {
+    void message.error(errorMessage(error))
+  }
 }
 
 async function scrollToBottom() {
   await nextTick()
   const element = conversationElement.value
   if (element) element.scrollTop = element.scrollHeight
+}
+
+async function ensureConversation() {
+  if (activeConversationId.value) return activeConversationId.value
+  const { data } = await api.post<RagConversationSummary>('/rag/conversations', {
+    knowledge_base_id: selectedKnowledgeBaseId.value,
+  })
+  activeConversationId.value = data.id
+  conversations.value = [data, ...conversations.value]
+  return data.id
 }
 
 async function sendMessage() {
@@ -82,30 +190,22 @@ async function sendMessage() {
     return
   }
 
-  const history = messages.value.slice(-__RAG_HISTORY_MAX_MESSAGES__).map(item => ({
-    role: item.role,
-    content: item.content,
-  }))
-  messages.value.push({
-    id: crypto.randomUUID(),
-    role: 'user',
-    content: query,
-  })
+  const temporaryUserId = crypto.randomUUID()
+  messages.value.push({ id: temporaryUserId, role: 'user', content: query })
   draft.value = ''
   answering.value = true
   await scrollToBottom()
   try {
-    const { data } = await api.post<RagAnswerResponse>(
-      '/rag/answer',
-      {
-        knowledge_base_id: selectedKnowledgeBaseId.value,
-        query,
-        history,
-      },
+    const conversationId = await ensureConversation()
+    const { data } = await api.post<RagConversationAnswerResponse>(
+      `/rag/conversations/${conversationId}/answer`,
+      { query },
       { timeout: __FRONTEND_RAG_TIMEOUT_MS__ },
     )
+    const userMessage = messages.value.find(item => item.id === temporaryUserId)
+    if (userMessage) userMessage.id = data.user_message_id
     messages.value.push({
-      id: crypto.randomUUID(),
+      id: data.assistant_message_id,
       role: 'assistant',
       content: data.answer,
       citations: data.citations,
@@ -114,12 +214,14 @@ async function sendMessage() {
     })
     activeCitations.value = data.citations
     activeEvaluation.value = data.evaluation
+    await loadConversations()
   } catch (error) {
     messages.value.push({
       id: crypto.randomUUID(),
       role: 'assistant',
       content: `请求失败：${errorMessage(error)}`,
     })
+    await loadConversations()
   } finally {
     answering.value = false
     await scrollToBottom()
@@ -149,6 +251,15 @@ onMounted(loadKnowledgeBases)
     <div class="rag-shell">
       <div class="rag-toolbar">
         <div class="rag-toolbar-leading">
+          <a-tooltip title="历史对话">
+            <a-button
+              class="rag-mobile-history-button"
+              aria-label="历史对话"
+              @click="historyDrawerOpen = true"
+            >
+              <template #icon><HistoryOutlined /></template>
+            </a-button>
+          </a-tooltip>
           <a-select
             v-model:value="selectedKnowledgeBaseId"
             class="rag-knowledge-select"
@@ -167,10 +278,61 @@ onMounted(loadKnowledgeBases)
         </a-tooltip>
       </div>
 
-      <div class="rag-main">
+      <div class="rag-main" :class="{ 'rag-history-collapsed': historyCollapsed }">
+        <aside class="rag-history-pane">
+          <div class="rag-history-header">
+            <strong v-if="!historyCollapsed">历史对话</strong>
+            <a-tooltip :title="historyCollapsed ? '展开历史' : '收起历史'">
+              <a-button
+                type="text"
+                :aria-label="historyCollapsed ? '展开历史' : '收起历史'"
+                @click="historyCollapsed = !historyCollapsed"
+              >
+                <template #icon>
+                  <MenuUnfoldOutlined v-if="historyCollapsed" />
+                  <MenuFoldOutlined v-else />
+                </template>
+              </a-button>
+            </a-tooltip>
+          </div>
+          <div v-if="!historyCollapsed" class="rag-history-list">
+            <a-spin :spinning="historyLoading">
+              <div
+                v-for="item in conversations"
+                :key="item.id"
+                class="rag-history-item"
+                :class="{ active: item.id === activeConversationId }"
+                role="button"
+                tabindex="0"
+                @click="selectConversation(item.id)"
+                @keydown.enter="selectConversation(item.id)"
+              >
+                <div>
+                  <strong>{{ item.title }}</strong>
+                  <span>{{ item.message_count }} 条消息 · {{ formatDateTime(item.updated_at) }}</span>
+                </div>
+                <a-popconfirm
+                  title="确认删除该对话？"
+                  ok-text="删除"
+                  cancel-text="取消"
+                  @confirm="deleteConversation(item.id)"
+                >
+                  <a-tooltip title="删除对话">
+                    <a-button type="text" danger aria-label="删除对话" @click.stop>
+                      <template #icon><DeleteOutlined /></template>
+                    </a-button>
+                  </a-tooltip>
+                </a-popconfirm>
+              </div>
+              <a-empty v-if="!historyLoading && !conversations.length" description="暂无历史对话" />
+            </a-spin>
+          </div>
+        </aside>
+
         <div class="rag-conversation-pane">
           <div ref="conversationElement" class="rag-messages">
-            <div v-if="!messages.length" class="rag-empty-state">
+            <div v-if="conversationLoading" class="rag-empty-state"><a-spin /></div>
+            <div v-else-if="!messages.length" class="rag-empty-state">
               <RobotOutlined />
               <span>开始对话</span>
             </div>
@@ -220,7 +382,7 @@ onMounted(loadKnowledgeBases)
             <a-textarea
               v-model:value="draft"
               :auto-size="{ minRows: 1, maxRows: 5 }"
-              :disabled="answering"
+              :disabled="answering || conversationLoading"
               placeholder="输入问题"
               @keydown="handleComposerKeydown"
             />
@@ -229,7 +391,7 @@ onMounted(loadKnowledgeBases)
                 type="primary"
                 class="rag-send-button"
                 :loading="answering"
-                :disabled="!draft.trim() || !selectedKnowledgeBaseId"
+                :disabled="!draft.trim() || !selectedKnowledgeBaseId || conversationLoading"
                 aria-label="发送问题"
                 @click="sendMessage"
               >
@@ -267,6 +429,45 @@ onMounted(loadKnowledgeBases)
         </aside>
       </div>
     </div>
+
+    <a-drawer
+      v-model:open="historyDrawerOpen"
+      class="rag-history-drawer"
+      placement="left"
+      title="历史对话"
+      width="min(320px, 88vw)"
+    >
+      <a-spin :spinning="historyLoading">
+        <div class="rag-history-list rag-history-list-mobile">
+          <div
+            v-for="item in conversations"
+            :key="item.id"
+            class="rag-history-item"
+            :class="{ active: item.id === activeConversationId }"
+            role="button"
+            tabindex="0"
+            @click="selectConversation(item.id)"
+            @keydown.enter="selectConversation(item.id)"
+          >
+            <div>
+              <strong>{{ item.title }}</strong>
+              <span>{{ item.message_count }} 条消息 · {{ formatDateTime(item.updated_at) }}</span>
+            </div>
+            <a-popconfirm
+              title="确认删除该对话？"
+              ok-text="删除"
+              cancel-text="取消"
+              @confirm="deleteConversation(item.id)"
+            >
+              <a-button type="text" danger aria-label="删除对话" @click.stop>
+                <template #icon><DeleteOutlined /></template>
+              </a-button>
+            </a-popconfirm>
+          </div>
+          <a-empty v-if="!historyLoading && !conversations.length" description="暂无历史对话" />
+        </div>
+      </a-spin>
+    </a-drawer>
 
     <a-drawer
       v-model:open="citationDrawerOpen"

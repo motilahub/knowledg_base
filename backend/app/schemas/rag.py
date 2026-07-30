@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -38,6 +39,27 @@ class RagAnswerRequest(RagQueryRequest):
     )
 
 
+class RagConversationCreate(BaseModel):
+    knowledge_base_id: uuid.UUID
+
+
+class RagConversationAnswerRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    top_k: int | None = Field(
+        default=None,
+        ge=1,
+        le=settings.rag_retrieval_max_top_k,
+    )
+
+    @field_validator('query')
+    @classmethod
+    def validate_query(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError('问题不能为空。')
+        return normalized
+
+
 class RagEvaluationRequest(RagQueryRequest):
     expected_chunk_ids: list[uuid.UUID] = Field(min_length=1)
 
@@ -74,6 +96,39 @@ class RagAnswerResponse(RagRetrieveResponse):
     provider: Literal['openai', 'ollama']
     model: str
     answer: str
+
+
+class RagConversationSummary(BaseModel):
+    id: uuid.UUID
+    knowledge_base_id: uuid.UUID
+    knowledge_base_name: str
+    title: str
+    message_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class RagConversationMessageResponse(BaseModel):
+    id: uuid.UUID
+    sequence: int
+    role: Literal['user', 'assistant']
+    content: str
+    citations: list[RagCitation] = Field(default_factory=list)
+    evaluation: RagScoreSummary | None = None
+    provider: Literal['openai', 'ollama'] | None = None
+    model: str | None = None
+    created_at: datetime
+
+
+class RagConversationDetail(RagConversationSummary):
+    messages: list[RagConversationMessageResponse]
+
+
+class RagConversationAnswerResponse(RagAnswerResponse):
+    conversation_id: uuid.UUID
+    conversation_title: str
+    user_message_id: uuid.UUID
+    assistant_message_id: uuid.UUID
 
 
 class RagGroundTruthMetrics(BaseModel):
