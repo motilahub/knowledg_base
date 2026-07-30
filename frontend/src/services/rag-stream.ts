@@ -1,10 +1,14 @@
 import type {
   RagAnswerProgress,
   RagConversationAnswerResponse,
+  RagQueryAnalysis,
+  RagScopeAssessment,
 } from '../types/rag'
 
 interface StreamHandlers {
   onProgress: (progress: RagAnswerProgress) => void
+  onQueryAnalysis: (analysis: RagQueryAnalysis) => void
+  onScopeAssessment: (assessment: RagScopeAssessment) => void
   onDelta: (content: string) => void
 }
 
@@ -52,6 +56,10 @@ export async function streamConversationAnswer(
         if (!event) continue
         if (event.type === 'progress') {
           handlers.onProgress(event.data as unknown as RagAnswerProgress)
+        } else if (event.type === 'scope_assessment') {
+          handlers.onScopeAssessment(event.data as unknown as RagScopeAssessment)
+        } else if (event.type === 'query_analysis') {
+          handlers.onQueryAnalysis(event.data as unknown as RagQueryAnalysis)
         } else if (event.type === 'delta') {
           handlers.onDelta(String(event.data.content ?? ''))
         } else if (event.type === 'result') {

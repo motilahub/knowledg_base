@@ -20,6 +20,25 @@ export interface RagScoreSummary {
   rerank_applied: boolean
 }
 
+export interface RagQueryAnalysis {
+  original_query: string
+  normalized_query: string
+  intents: string[]
+  entities: Record<string, string>
+  sub_queries: string[]
+  needs_clarification: boolean
+  clarification_question: string | null
+  confidence: number
+  fallback_used: boolean
+}
+
+export interface RagScopeAssessment {
+  knowledge_base_name: string
+  relevance_score: number
+  in_scope: boolean
+  reason: string
+}
+
 export interface RagAnswerResponse {
   query: string
   provider: 'openai' | 'ollama'
@@ -27,6 +46,8 @@ export interface RagAnswerResponse {
   answer: string
   citations: RagCitation[]
   evaluation: RagScoreSummary
+  query_analysis: RagQueryAnalysis | null
+  scope_assessment: RagScopeAssessment | null
 }
 
 export interface RagConversationSummary {
@@ -48,6 +69,8 @@ export interface RagConversationMessage {
   evaluation: RagScoreSummary | null
   provider: 'openai' | 'ollama' | null
   model: string | null
+  query_analysis: RagQueryAnalysis | null
+  scope_assessment: RagScopeAssessment | null
   created_at: string
 }
 

@@ -83,6 +83,8 @@ class AiChatMessage(Base):
         nullable=True,
     )
     evaluation: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    query_analysis: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    scope_assessment: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

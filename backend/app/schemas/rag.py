@@ -91,6 +91,25 @@ class RagScoreSummary(BaseModel):
     rerank_applied: bool
 
 
+class RagQueryAnalysis(BaseModel):
+    original_query: str
+    normalized_query: str
+    intents: list[str] = Field(default_factory=list)
+    entities: dict[str, str] = Field(default_factory=dict)
+    sub_queries: list[str] = Field(default_factory=list)
+    needs_clarification: bool = False
+    clarification_question: str | None = None
+    confidence: float = Field(ge=0, le=1)
+    fallback_used: bool = False
+
+
+class RagScopeAssessment(BaseModel):
+    knowledge_base_name: str
+    relevance_score: float = Field(ge=0, le=1)
+    in_scope: bool
+    reason: str
+
+
 class RagRetrieveResponse(BaseModel):
     query: str
     citations: list[RagCitation]
@@ -101,6 +120,8 @@ class RagAnswerResponse(RagRetrieveResponse):
     provider: Literal['openai', 'ollama']
     model: str
     answer: str
+    query_analysis: RagQueryAnalysis | None = None
+    scope_assessment: RagScopeAssessment | None = None
 
 
 class RagConversationSummary(BaseModel):
@@ -122,6 +143,8 @@ class RagConversationMessageResponse(BaseModel):
     evaluation: RagScoreSummary | None = None
     provider: Literal['openai', 'ollama'] | None = None
     model: str | None = None
+    query_analysis: RagQueryAnalysis | None = None
+    scope_assessment: RagScopeAssessment | None = None
     created_at: datetime
 
 
