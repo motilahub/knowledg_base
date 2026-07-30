@@ -10,7 +10,9 @@ from app.schemas.rag import (
     RagEvaluationResponse,
     RagGroundTruthMetrics,
     RagHistoryMessage,
+    RagQueryAnalysis,
     RagRetrieveResponse,
+    RagScopeAssessment,
     RagScoreSummary,
 )
 from app.services.llm import chat_completion
@@ -160,6 +162,8 @@ def prepare_answer(
 def build_answer_response(
     prepared: PreparedAnswer,
     answer: str,
+    query_analysis: RagQueryAnalysis | None = None,
+    scope_assessment: RagScopeAssessment | None = None,
 ) -> RagAnswerResponse:
     return RagAnswerResponse(
         query=prepared.query,
@@ -168,6 +172,30 @@ def build_answer_response(
         answer=answer,
         citations=prepared.citations,
         evaluation=prepared.evaluation,
+        query_analysis=query_analysis,
+        scope_assessment=scope_assessment,
+    )
+
+
+def prepare_scope_rejection(
+    query: str,
+    assessment: RagScopeAssessment,
+) -> PreparedAnswer:
+    settings = get_settings()
+    percentage = round(assessment.relevance_score * 100)
+    answer = (
+        f'当前问题与“{assessment.knowledge_base_name}”的知识范围相关性为'
+        f'{percentage}%，未达到进入知识检索流程的要求，本次已停止处理。'
+        f'{assessment.reason}'
+    )
+    return PreparedAnswer(
+        query=query,
+        provider=settings.llm_provider,
+        model=settings.active_llm_model,
+        citations=[],
+        evaluation=_score_summary([], False),
+        request=None,
+        immediate_answer=answer,
     )
 
 

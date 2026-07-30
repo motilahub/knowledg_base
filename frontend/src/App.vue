@@ -22,6 +22,13 @@ function navigate({ key }: { key: string }) {
   navigationOpen.value = false
   if (route.name !== key) void router.push({ name: key })
 }
+
+function openNewChat() {
+  void router.push({
+    name: 'chat',
+    query: { new: crypto.randomUUID() },
+  })
+}
 </script>
 
 <template>
@@ -29,12 +36,17 @@ function navigate({ key }: { key: string }) {
     <a-layout class="admin-layout">
       <a-layout class="admin-main">
         <a-layout-header class="admin-header">
-          <div class="header-leading">
+          <button
+            type="button"
+            class="header-leading header-product-home"
+            aria-label="返回政策问询新会话"
+            @click="openNewChat"
+          >
             <span class="header-product-logo" aria-hidden="true">
               <DatabaseOutlined />
             </span>
             <strong class="header-product-name">{{ productName }}</strong>
-          </div>
+          </button>
           <div class="header-title">{{ pageTitle }}</div>
           <div class="header-env">
             <span class="env-dot" />

@@ -84,6 +84,16 @@ class Settings(BaseSettings):
     rag_conversation_list_limit: int = Field(gt=0)
     rag_recommendation_threshold: float = Field(ge=0, le=1)
     rag_recommendation_limit: int = Field(gt=0)
+    rag_langgraph_enabled: bool
+    rag_scope_guard_enabled: bool
+    rag_scope_relevance_threshold: float = Field(ge=0, le=1)
+    rag_scope_guard_temperature: float = Field(ge=0, le=2)
+    rag_query_understanding_enabled: bool
+    rag_query_understanding_temperature: float = Field(ge=0, le=2)
+    rag_query_understanding_history_max_messages: int = Field(ge=0)
+    rag_query_understanding_history_max_chars: int = Field(gt=0)
+    rag_query_understanding_max_sub_queries: int = Field(gt=0)
+    rag_query_understanding_fallback_enabled: bool
 
     llm_provider: Literal['openai', 'ollama']
     llm_model: str
