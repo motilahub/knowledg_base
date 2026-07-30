@@ -56,6 +56,9 @@ export default defineConfig(({ mode }) => {
       __FRONTEND_RAG_TIMEOUT_MS__: JSON.stringify(
         positiveInteger(env, 'FRONTEND_RAG_TIMEOUT_MS'),
       ),
+      __FRONTEND_RAG_PROCESS_AUTO_COLLAPSE_DELAY_MS__: JSON.stringify(
+        positiveInteger(env, 'FRONTEND_RAG_PROCESS_AUTO_COLLAPSE_DELAY_MS'),
+      ),
       __APP_TIMEZONE__: JSON.stringify(requiredValue(env, 'APP_TIMEZONE')),
       __ALLOWED_DOCUMENT_EXTENSIONS__: JSON.stringify(
         requiredValue(env, 'ALLOWED_DOCUMENT_EXTENSIONS'),

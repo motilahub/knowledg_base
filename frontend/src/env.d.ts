@@ -8,6 +8,7 @@ declare const __VITE_APP_DESCRIPTION__: string
 declare const __FRONTEND_API_TIMEOUT_MS__: number
 declare const __FRONTEND_DOCUMENT_PROCESS_TIMEOUT_MS__: number
 declare const __FRONTEND_RAG_TIMEOUT_MS__: number
+declare const __FRONTEND_RAG_PROCESS_AUTO_COLLAPSE_DELAY_MS__: number
 declare const __APP_TIMEZONE__: string
 declare const __ALLOWED_DOCUMENT_EXTENSIONS__: string
 declare const __MAX_UPLOAD_SIZE_MB__: number

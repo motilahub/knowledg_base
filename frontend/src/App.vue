@@ -11,6 +11,7 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const navigationOpen = ref(false)
+const productName = __VITE_APP_TITLE__
 const appDescription = __VITE_APP_DESCRIPTION__
 const environmentLabel = `${__APP_ENV__} · v${__APP_VERSION__}`
 const selectedKeys = computed(() => [String(route.name ?? 'status')])
@@ -29,8 +30,12 @@ function navigate({ key }: { key: string }) {
       <a-layout class="admin-main">
         <a-layout-header class="admin-header">
           <div class="header-leading">
-            <div class="header-title">{{ pageTitle }}</div>
+            <span class="header-product-logo" aria-hidden="true">
+              <DatabaseOutlined />
+            </span>
+            <strong class="header-product-name">{{ productName }}</strong>
           </div>
+          <div class="header-title">{{ pageTitle }}</div>
           <div class="header-env">
             <span class="env-dot" />
             <span>{{ environmentLabel }}</span>

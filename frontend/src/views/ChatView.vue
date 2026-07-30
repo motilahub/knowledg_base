@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import CheckOutlined from '@ant-design/icons-vue/CheckOutlined'
 import DeleteOutlined from '@ant-design/icons-vue/DeleteOutlined'
 import FileSearchOutlined from '@ant-design/icons-vue/FileSearchOutlined'
 import HistoryOutlined from '@ant-design/icons-vue/HistoryOutlined'
 import LeftOutlined from '@ant-design/icons-vue/LeftOutlined'
+import LoadingOutlined from '@ant-design/icons-vue/LoadingOutlined'
 import MenuFoldOutlined from '@ant-design/icons-vue/MenuFoldOutlined'
 import MenuUnfoldOutlined from '@ant-design/icons-vue/MenuUnfoldOutlined'
-import PlusOutlined from '@ant-design/icons-vue/PlusOutlined'
+import ReloadOutlined from '@ant-design/icons-vue/ReloadOutlined'
 import RightOutlined from '@ant-design/icons-vue/RightOutlined'
 import RobotOutlined from '@ant-design/icons-vue/RobotOutlined'
 import SendOutlined from '@ant-design/icons-vue/SendOutlined'
@@ -15,12 +17,14 @@ import { message } from 'ant-design-vue'
 import { nextTick, onMounted, ref } from 'vue'
 
 import { api } from '../services/api'
+import { streamConversationAnswer } from '../services/rag-stream'
 import type { KnowledgeBaseRecord } from '../types/knowledge-base'
 import type {
+  RagAnswerProgress,
   RagCitation,
-  RagConversationAnswerResponse,
   RagConversationDetail,
   RagConversationSummary,
+  RagRecommendedQuestion,
   RagScoreSummary,
 } from '../types/rag'
 
@@ -36,20 +40,27 @@ interface ConversationMessage {
 const knowledgeBases = ref<KnowledgeBaseRecord[]>([])
 const selectedKnowledgeBaseId = ref<string>()
 const conversations = ref<RagConversationSummary[]>([])
+const recommendedQuestions = ref<RagRecommendedQuestion[]>([])
 const activeConversationId = ref<string>()
 const historyCollapsed = ref(false)
 const evidenceCollapsed = ref(false)
 const historyDrawerOpen = ref(false)
 const historyLoading = ref(false)
+const recommendationsLoading = ref(false)
 const conversationLoading = ref(false)
 const messages = ref<ConversationMessage[]>([])
 const draft = ref('')
 const answering = ref(false)
+const answerProgress = ref<RagAnswerProgress>()
+const streamingAnswer = ref('')
+const openProcessIds = ref<Set<string>>(new Set())
 const conversationElement = ref<HTMLElement>()
 const activeCitations = ref<RagCitation[]>([])
 const activeEvaluation = ref<RagScoreSummary>()
 const citationDrawerOpen = ref(false)
 const selectedCitation = ref<RagCitation>()
+
+const answerStages = ['保存问题', '向量召回', '语义重排', '生成回答', '保存结果']
 
 const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   timeZone: __APP_TIMEZONE__,
@@ -94,6 +105,27 @@ async function loadConversations() {
   }
 }
 
+async function loadRecommendations() {
+  const knowledgeBaseId = selectedKnowledgeBaseId.value
+  if (!knowledgeBaseId) {
+    recommendedQuestions.value = []
+    return
+  }
+  recommendationsLoading.value = true
+  try {
+    const { data } = await api.get<RagRecommendedQuestion[]>('/rag/recommendations', {
+      params: { knowledge_base_id: knowledgeBaseId },
+    })
+    if (selectedKnowledgeBaseId.value === knowledgeBaseId) {
+      recommendedQuestions.value = data
+    }
+  } catch (error) {
+    void message.error(errorMessage(error))
+  } finally {
+    recommendationsLoading.value = false
+  }
+}
+
 async function loadKnowledgeBases() {
   try {
     const { data } = await api.get<KnowledgeBaseRecord[]>('/knowledge-bases/options')
@@ -101,7 +133,7 @@ async function loadKnowledgeBases() {
     if (!selectedKnowledgeBaseId.value && data.length) {
       selectedKnowledgeBaseId.value = data[0].id
     }
-    await loadConversations()
+    await Promise.all([loadConversations(), loadRecommendations()])
   } catch (error) {
     void message.error(errorMessage(error))
   }
@@ -113,17 +145,21 @@ function clearConversation() {
   activeCitations.value = []
   activeEvaluation.value = undefined
   selectedCitation.value = undefined
+  answerProgress.value = undefined
+  streamingAnswer.value = ''
+  openProcessIds.value = new Set()
   draft.value = ''
 }
 
 function newConversation() {
   clearConversation()
   historyDrawerOpen.value = false
+  void loadRecommendations()
 }
 
 async function handleKnowledgeBaseChange() {
   clearConversation()
-  await loadConversations()
+  await Promise.all([loadConversations(), loadRecommendations()])
 }
 
 async function selectConversation(conversationId: string) {
@@ -132,6 +168,8 @@ async function selectConversation(conversationId: string) {
     return
   }
   conversationLoading.value = true
+  answerProgress.value = undefined
+  streamingAnswer.value = ''
   try {
     const { data } = await api.get<RagConversationDetail>(
       `/rag/conversations/${conversationId}`,
@@ -146,6 +184,7 @@ async function selectConversation(conversationId: string) {
       evaluation: item.evaluation ?? undefined,
       model: item.model ?? undefined,
     }))
+    openProcessIds.value = new Set()
     const latestAssistant = [...data.messages].reverse().find(item => item.role === 'assistant')
     activeCitations.value = latestAssistant?.citations ?? []
     activeEvaluation.value = latestAssistant?.evaluation ?? undefined
@@ -185,8 +224,8 @@ async function ensureConversation() {
   return data.id
 }
 
-async function sendMessage() {
-  const query = draft.value.trim()
+async function sendMessage(question?: string) {
+  const query = (question ?? draft.value).trim()
   if (!query || answering.value) return
   if (!selectedKnowledgeBaseId.value) {
     void message.warning('请先选择知识库')
@@ -197,16 +236,30 @@ async function sendMessage() {
   messages.value.push({ id: temporaryUserId, role: 'user', content: query })
   draft.value = ''
   answering.value = true
+  streamingAnswer.value = ''
+  answerProgress.value = {
+    step: 1,
+    total: answerStages.length,
+    label: '正在保存问题',
+    status: 'active',
+    percent: 0,
+  }
   await scrollToBottom()
   try {
     const conversationId = await ensureConversation()
-    const { data } = await api.post<RagConversationAnswerResponse>(
-      `/rag/conversations/${conversationId}/answer`,
-      { query },
-      { timeout: __FRONTEND_RAG_TIMEOUT_MS__ },
-    )
+    const data = await streamConversationAnswer(conversationId, query, {
+      onProgress(progress) {
+        answerProgress.value = progress
+        void scrollToBottom()
+      },
+      onDelta(content) {
+        streamingAnswer.value += content
+        void scrollToBottom()
+      },
+    })
     const userMessage = messages.value.find(item => item.id === temporaryUserId)
     if (userMessage) userMessage.id = data.user_message_id
+    setProcessOpen(data.assistant_message_id, true)
     messages.value.push({
       id: data.assistant_message_id,
       role: 'assistant',
@@ -215,18 +268,29 @@ async function sendMessage() {
       evaluation: data.evaluation,
       model: data.model,
     })
+    answering.value = false
+    answerProgress.value = undefined
+    streamingAnswer.value = ''
+    window.setTimeout(
+      () => setProcessOpen(data.assistant_message_id, false),
+      __FRONTEND_RAG_PROCESS_AUTO_COLLAPSE_DELAY_MS__,
+    )
     activeCitations.value = data.citations
     activeEvaluation.value = data.evaluation
-    await loadConversations()
+    await Promise.all([loadConversations(), loadRecommendations()])
   } catch (error) {
     messages.value.push({
       id: crypto.randomUUID(),
       role: 'assistant',
-      content: `请求失败：${errorMessage(error)}`,
+      content: streamingAnswer.value
+        ? `${streamingAnswer.value}\n\n回答中断：${errorMessage(error)}`
+        : `请求失败：${errorMessage(error)}`,
     })
     await loadConversations()
   } finally {
     answering.value = false
+    answerProgress.value = undefined
+    streamingAnswer.value = ''
     await scrollToBottom()
   }
 }
@@ -235,6 +299,30 @@ function handleComposerKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
   event.preventDefault()
   void sendMessage()
+}
+
+function answerStageStatus(index: number) {
+  const progress = answerProgress.value
+  if (!progress) return 'pending'
+  const stage = index + 1
+  if (stage < progress.step) return 'completed'
+  if (stage > progress.step) return 'pending'
+  return progress.status
+}
+
+function isProcessOpen(messageId: string) {
+  return openProcessIds.value.has(messageId)
+}
+
+function setProcessOpen(messageId: string, open: boolean) {
+  const nextIds = new Set(openProcessIds.value)
+  if (open) nextIds.add(messageId)
+  else nextIds.delete(messageId)
+  openProcessIds.value = nextIds
+}
+
+function toggleProcess(messageId: string) {
+  setProcessOpen(messageId, !isProcessOpen(messageId))
 }
 
 function showCitation(citation: RagCitation) {
@@ -261,10 +349,24 @@ onMounted(loadKnowledgeBases)
       >
         <aside class="rag-history-pane">
           <div class="rag-history-header">
-            <strong v-if="!historyCollapsed">历史对话</strong>
+            <div
+              class="rag-history-heading"
+              :aria-hidden="historyCollapsed"
+              :inert="historyCollapsed"
+            >
+              <button
+                type="button"
+                class="rag-new-conversation rag-new-conversation-header"
+                @click="newConversation"
+              >
+                新会话
+              </button>
+              <strong class="rag-history-title">历史对话</strong>
+            </div>
             <a-tooltip :title="historyCollapsed ? '展开历史' : '收起历史'">
               <a-button
                 type="text"
+                class="rag-pane-toggle"
                 :aria-label="historyCollapsed ? '展开历史' : '收起历史'"
                 @click="historyCollapsed = !historyCollapsed"
               >
@@ -275,41 +377,41 @@ onMounted(loadKnowledgeBases)
               </a-button>
             </a-tooltip>
           </div>
-          <div v-if="!historyCollapsed" class="rag-history-body">
-            <a-button type="primary" block class="rag-new-conversation" @click="newConversation">
-              <template #icon><PlusOutlined /></template>
-              新会话
-            </a-button>
+          <div
+            class="rag-history-body"
+            :aria-hidden="historyCollapsed"
+            :inert="historyCollapsed"
+          >
             <div class="rag-history-list">
               <a-spin :spinning="historyLoading">
-              <div
-                v-for="item in conversations"
-                :key="item.id"
-                class="rag-history-item"
-                :class="{ active: item.id === activeConversationId }"
-                role="button"
-                tabindex="0"
-                @click="selectConversation(item.id)"
-                @keydown.enter="selectConversation(item.id)"
-              >
-                <div>
-                  <strong>{{ item.title }}</strong>
-                  <span>{{ item.message_count }} 条消息 · {{ formatDateTime(item.updated_at) }}</span>
-                </div>
-                <a-popconfirm
-                  title="确认删除该对话？"
-                  ok-text="删除"
-                  cancel-text="取消"
-                  @confirm="deleteConversation(item.id)"
+                <div
+                  v-for="item in conversations"
+                  :key="item.id"
+                  class="rag-history-item"
+                  :class="{ active: item.id === activeConversationId }"
+                  role="button"
+                  tabindex="0"
+                  @click="selectConversation(item.id)"
+                  @keydown.enter="selectConversation(item.id)"
                 >
-                  <a-tooltip title="删除对话">
-                    <a-button type="text" danger aria-label="删除对话" @click.stop>
-                      <template #icon><DeleteOutlined /></template>
-                    </a-button>
-                  </a-tooltip>
-                </a-popconfirm>
-              </div>
-              <a-empty v-if="!historyLoading && !conversations.length" description="暂无历史对话" />
+                  <div>
+                    <strong>{{ item.title }}</strong>
+                    <span>{{ item.message_count }} 条消息 · {{ formatDateTime(item.updated_at) }}</span>
+                  </div>
+                  <a-popconfirm
+                    title="确认删除该对话？"
+                    ok-text="删除"
+                    cancel-text="取消"
+                    @confirm="deleteConversation(item.id)"
+                  >
+                    <a-tooltip title="删除对话">
+                      <a-button type="text" danger aria-label="删除对话" @click.stop>
+                        <template #icon><DeleteOutlined /></template>
+                      </a-button>
+                    </a-tooltip>
+                  </a-popconfirm>
+                </div>
+                <a-empty v-if="!historyLoading && !conversations.length" description="暂无历史对话" />
               </a-spin>
             </div>
           </div>
@@ -342,6 +444,39 @@ onMounted(loadKnowledgeBases)
                 <RobotOutlined v-else />
               </div>
               <div class="rag-message-content">
+                <div
+                  v-if="item.role === 'assistant' && item.evaluation"
+                  class="rag-process-summary"
+                  :class="{ 'is-open': isProcessOpen(item.id) }"
+                >
+                  <button
+                    type="button"
+                    class="rag-process-summary-toggle"
+                    :aria-expanded="isProcessOpen(item.id)"
+                    @click="toggleProcess(item.id)"
+                  >
+                    <span class="rag-process-summary-title">
+                      <CheckOutlined />
+                      处理过程
+                    </span>
+                    <span>已完成 · 5/5 · 100%</span>
+                    <RightOutlined class="rag-process-summary-arrow" />
+                  </button>
+                  <div class="rag-process-summary-body">
+                    <div class="rag-process-summary-content">
+                      <div class="rag-answer-stages">
+                        <div
+                          v-for="stage in answerStages"
+                          :key="stage"
+                          class="rag-answer-stage is-completed"
+                        >
+                          <span class="rag-answer-stage-icon"><CheckOutlined /></span>
+                          <span>{{ stage }}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
                 <div class="rag-message-bubble">{{ item.content }}</div>
                 <div v-if="item.role === 'assistant' && item.evaluation" class="rag-message-meta">
                   <a-tag :color="confidenceDisplay[item.evaluation.confidence].color">
@@ -367,7 +502,36 @@ onMounted(loadKnowledgeBases)
             <div v-if="answering" class="rag-message-row rag-message-assistant">
               <div class="rag-message-avatar"><RobotOutlined /></div>
               <div class="rag-message-content">
-                <div class="rag-message-bubble rag-answering"><a-spin size="small" /></div>
+                <div class="rag-message-bubble rag-answering">
+                  <div class="rag-answer-progress-header">
+                    <strong>{{ answerProgress?.label ?? '正在处理问题' }}</strong>
+                    <span>
+                      第 {{ answerProgress?.step ?? 1 }}/{{ answerProgress?.total ?? answerStages.length }} 步
+                      · {{ answerProgress?.percent ?? 0 }}%
+                    </span>
+                  </div>
+                  <div class="rag-answer-progress-bar">
+                    <span :style="{ width: `${answerProgress?.percent ?? 0}%` }" />
+                  </div>
+                  <div class="rag-answer-stages">
+                    <div
+                      v-for="(stage, index) in answerStages"
+                      :key="stage"
+                      class="rag-answer-stage"
+                      :class="`is-${answerStageStatus(index)}`"
+                    >
+                      <span class="rag-answer-stage-icon">
+                        <CheckOutlined v-if="answerStageStatus(index) === 'completed'" />
+                        <LoadingOutlined v-else-if="answerStageStatus(index) === 'active'" />
+                        <span v-else>{{ index + 1 }}</span>
+                      </span>
+                      <span>{{ stage }}</span>
+                    </div>
+                  </div>
+                  <div v-if="streamingAnswer" class="rag-streaming-answer">
+                    {{ streamingAnswer }}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -376,6 +540,36 @@ onMounted(loadKnowledgeBases)
             <div v-if="!messages.length && !answering" class="rag-composer-intro">
               <RobotOutlined />
               <strong>开始对话</strong>
+            </div>
+            <div
+              v-if="!messages.length && !answering && (recommendationsLoading || recommendedQuestions.length)"
+              class="rag-recommendations"
+            >
+              <div class="rag-recommendations-header">
+                <strong>推荐问题</strong>
+                <a-tooltip title="换一组推荐问题">
+                  <a-button
+                    type="text"
+                    shape="circle"
+                    :loading="recommendationsLoading"
+                    aria-label="换一组推荐问题"
+                    @click="loadRecommendations"
+                  >
+                    <template #icon><ReloadOutlined /></template>
+                  </a-button>
+                </a-tooltip>
+              </div>
+              <div class="rag-recommendation-grid">
+                <button
+                  v-for="item in recommendedQuestions"
+                  :key="item.question"
+                  type="button"
+                  class="rag-recommendation-item"
+                  @click="sendMessage(item.question)"
+                >
+                  {{ item.question }}
+                </button>
+              </div>
             </div>
             <div class="rag-composer">
               <a-textarea
@@ -403,9 +597,9 @@ onMounted(loadKnowledgeBases)
                       shape="circle"
                       class="rag-send-button"
                       :loading="answering"
-                      :disabled="!draft.trim() || !selectedKnowledgeBaseId || conversationLoading"
-                      aria-label="发送问题"
-                      @click="sendMessage"
+                    :disabled="!draft.trim() || !selectedKnowledgeBaseId || conversationLoading"
+                    aria-label="发送问题"
+                    @click="sendMessage()"
                     >
                       <template #icon><SendOutlined /></template>
                     </a-button>
@@ -418,12 +612,12 @@ onMounted(loadKnowledgeBases)
 
         <aside class="rag-evidence-pane">
           <div class="rag-evidence-header">
-            <div v-if="!evidenceCollapsed">
+            <div class="rag-evidence-title">
               <strong>引用来源</strong>
               <span>{{ activeCitations.length }} 条</span>
             </div>
             <a-tag
-              v-if="!evidenceCollapsed && activeEvaluation"
+              v-if="activeEvaluation"
               :color="confidenceDisplay[activeEvaluation.confidence].color"
             >
               {{ percentage(activeEvaluation.max_relevance_score) }}
@@ -431,6 +625,7 @@ onMounted(loadKnowledgeBases)
             <a-tooltip :title="evidenceCollapsed ? '展开引用' : '收起引用'">
               <a-button
                 type="text"
+                class="rag-pane-toggle"
                 :aria-label="evidenceCollapsed ? '展开引用' : '收起引用'"
                 @click="evidenceCollapsed = !evidenceCollapsed"
               >
@@ -441,21 +636,27 @@ onMounted(loadKnowledgeBases)
               </a-button>
             </a-tooltip>
           </div>
-          <div v-if="!evidenceCollapsed && activeCitations.length" class="rag-source-list">
-            <button
-              v-for="citation in activeCitations"
-              :key="citation.chunk_id"
-              type="button"
-              class="rag-source-item"
-              @click="showCitation(citation)"
-            >
-              <span class="rag-source-rank">来源 {{ citation.rank }}</span>
-              <strong>{{ citation.original_name }}</strong>
-              <span>第 {{ citation.page_number }} 页 · 相关性 {{ percentage(citation.relevance_score) }}</span>
-              <p>{{ citation.content }}</p>
-            </button>
+          <div
+            class="rag-evidence-content"
+            :aria-hidden="evidenceCollapsed"
+            :inert="evidenceCollapsed"
+          >
+            <div v-if="activeCitations.length" class="rag-source-list">
+              <button
+                v-for="citation in activeCitations"
+                :key="citation.chunk_id"
+                type="button"
+                class="rag-source-item"
+                @click="showCitation(citation)"
+              >
+                <span class="rag-source-rank">来源 {{ citation.rank }}</span>
+                <strong>{{ citation.original_name }}</strong>
+                <span>第 {{ citation.page_number }} 页 · 相关性 {{ percentage(citation.relevance_score) }}</span>
+                <p>{{ citation.content }}</p>
+              </button>
+            </div>
+            <a-empty v-else :image="undefined" description="暂无引用" />
           </div>
-          <a-empty v-else-if="!evidenceCollapsed" :image="undefined" description="暂无引用" />
         </aside>
       </div>
     </div>
@@ -468,10 +669,9 @@ onMounted(loadKnowledgeBases)
       width="min(320px, 88vw)"
     >
       <a-spin :spinning="historyLoading">
-        <a-button type="primary" block class="rag-new-conversation" @click="newConversation">
-          <template #icon><PlusOutlined /></template>
+        <button type="button" class="rag-new-conversation" @click="newConversation">
           新会话
-        </a-button>
+        </button>
         <div class="rag-history-list rag-history-list-mobile">
           <div
             v-for="item in conversations"

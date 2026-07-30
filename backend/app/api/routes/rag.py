@@ -1,9 +1,13 @@
-import uuid
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
+import json
+import logging
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from fastapi.responses import StreamingResponse
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import Session, aliased, joinedload, selectinload
 
 from app.core.config import get_settings
 from app.db.session import get_db_session
@@ -22,16 +26,31 @@ from app.schemas.rag import (
     RagEvaluationResponse,
     RagHistoryMessage,
     RagQueryRequest,
+    RagRecommendedQuestion,
     RagRetrieveResponse,
 )
 from app.services.embedding import EmbeddingError
-from app.services.llm import LlmConfigurationError, LlmRequestError
-from app.services.rag import answer_question, evaluate_retrieval, retrieve_response
+from app.services.llm import (
+    LlmConfigurationError,
+    LlmRequestError,
+    chat_completion_stream,
+)
+from app.services.rag import (
+    answer_question,
+    build_answer_response,
+    evaluate_retrieval,
+    prepare_answer,
+    rank_candidates,
+    retrieve_candidates_for_query,
+    retrieve_response,
+)
 from app.services.reranker import RerankError
 
 router = APIRouter()
 settings = get_settings()
+logger = logging.getLogger(__name__)
 CONVERSATION_TITLE_MAX_CHARS = 40
+ANSWER_PROGRESS_TOTAL_STEPS = 5
 
 
 @router.get('/conversations', response_model=list[RagConversationSummary])
@@ -90,6 +109,51 @@ def create_conversation(
     return _conversation_summary(conversation, knowledge_base.name, 0)
 
 
+@router.get('/recommendations', response_model=list[RagRecommendedQuestion])
+def list_recommended_questions(
+    knowledge_base_id: uuid.UUID = Query(),
+    session: Session = Depends(get_db_session),
+) -> list[RagRecommendedQuestion]:
+    _ensure_knowledge_base(knowledge_base_id, session)
+    user_message = aliased(AiChatMessage)
+    assistant_message = aliased(AiChatMessage)
+    score = assistant_message.evaluation['max_relevance_score'].as_float()
+    maximum_score = func.max(score).label('max_relevance_score')
+    statement = (
+        select(user_message.content, maximum_score)
+        .join(
+            assistant_message,
+            and_(
+                assistant_message.conversation_id == user_message.conversation_id,
+                assistant_message.sequence == user_message.sequence + 1,
+                assistant_message.role == 'assistant',
+            ),
+        )
+        .join(
+            AiChatConversation,
+            AiChatConversation.id == user_message.conversation_id,
+        )
+        .where(
+            AiChatConversation.knowledge_base_id == knowledge_base_id,
+            user_message.role == 'user',
+            assistant_message.evaluation.is_not(None),
+            assistant_message.provider.is_not(None),
+            func.length(assistant_message.content) > 0,
+            score > settings.rag_recommendation_threshold,
+        )
+        .group_by(user_message.content)
+        .order_by(func.random())
+        .limit(settings.rag_recommendation_limit)
+    )
+    return [
+        RagRecommendedQuestion(
+            question=question,
+            max_relevance_score=round(float(relevance_score), 4),
+        )
+        for question, relevance_score in session.execute(statement)
+    ]
+
+
 @router.get('/conversations/{conversation_id}', response_model=RagConversationDetail)
 def get_conversation(
     conversation_id: uuid.UUID,
@@ -144,25 +208,11 @@ async def answer_conversation(
     if conversation is None:
         raise HTTPException(status_code=404, detail='对话不存在。')
 
-    history = _conversation_history(conversation.id, session)
-    next_sequence = session.scalar(
-        select(func.coalesce(func.max(AiChatMessage.sequence), 0)).where(
-            AiChatMessage.conversation_id == conversation.id
-        )
-    ) + 1
-    now = datetime.now(timezone.utc)
-    user_message = AiChatMessage(
-        conversation_id=conversation.id,
-        sequence=next_sequence,
-        role='user',
-        content=payload.query,
+    history, user_message, next_sequence = _start_conversation_answer(
+        conversation,
+        payload,
+        session,
     )
-    if not history:
-        conversation.title = _conversation_title(payload.query)
-    conversation.updated_at = now
-    session.add(user_message)
-    session.commit()
-    session.refresh(user_message)
 
     try:
         result = await answer_question(
@@ -179,26 +229,98 @@ async def answer_conversation(
             detail=str(exc),
         ) from exc
 
-    assistant_message = AiChatMessage(
-        conversation_id=conversation.id,
-        sequence=next_sequence + 1,
-        role='assistant',
-        content=result.answer,
-        citations=[item.model_dump(mode='json') for item in result.citations],
-        evaluation=result.evaluation.model_dump(mode='json'),
-        provider=result.provider,
-        model=result.model,
+    return _finish_conversation_answer(
+        conversation,
+        user_message,
+        next_sequence,
+        result,
+        session,
     )
-    conversation.updated_at = datetime.now(timezone.utc)
-    session.add(assistant_message)
-    session.commit()
-    session.refresh(assistant_message)
-    return RagConversationAnswerResponse(
-        **result.model_dump(),
-        conversation_id=conversation.id,
-        conversation_title=conversation.title,
-        user_message_id=user_message.id,
-        assistant_message_id=assistant_message.id,
+
+
+@router.post('/conversations/{conversation_id}/answer/stream')
+async def stream_conversation_answer(
+    conversation_id: uuid.UUID,
+    payload: RagConversationAnswerRequest,
+    session: Session = Depends(get_db_session),
+) -> StreamingResponse:
+    conversation = session.get(AiChatConversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail='对话不存在。')
+
+    history, user_message, next_sequence = _start_conversation_answer(
+        conversation,
+        payload,
+        session,
+    )
+
+    async def event_stream() -> AsyncIterator[str]:
+        try:
+            yield _progress_event(1, '问题已保存', 'completed', 20)
+            yield _progress_event(2, '正在召回知识点', 'active', 20)
+            candidates = await retrieve_candidates_for_query(
+                conversation.knowledge_base_id,
+                payload.query,
+            )
+
+            yield _progress_event(3, '正在进行语义重排', 'active', 40)
+            ranked, rerank_applied = await rank_candidates(
+                payload.query,
+                candidates,
+                payload.top_k,
+            )
+            prepared = prepare_answer(
+                payload.query,
+                history,
+                ranked,
+                rerank_applied,
+            )
+
+            yield _progress_event(4, '正在生成回答', 'active', 60)
+            answer_parts: list[str] = []
+            if prepared.immediate_answer is not None:
+                answer_parts.append(prepared.immediate_answer)
+                yield _stream_event('delta', {'content': prepared.immediate_answer})
+            else:
+                if prepared.request is None:
+                    raise LlmRequestError('回答请求未正确生成。')
+                async for content in chat_completion_stream(prepared.request):
+                    answer_parts.append(content)
+                    yield _stream_event('delta', {'content': content})
+
+            answer = ''.join(answer_parts).strip()
+            if not answer:
+                raise LlmRequestError('模型未返回回答内容。')
+
+            yield _progress_event(5, '正在保存回答', 'active', 80)
+            result = build_answer_response(prepared, answer)
+            response = _finish_conversation_answer(
+                conversation,
+                user_message,
+                next_sequence,
+                result,
+                session,
+            )
+            yield _progress_event(5, '回答已完成', 'completed', 100)
+            yield _stream_event('result', response.model_dump(mode='json'))
+        except (EmbeddingError, RerankError, LlmRequestError) as exc:
+            session.rollback()
+            yield _stream_event('error', {'detail': str(exc)})
+        except LlmConfigurationError as exc:
+            session.rollback()
+            yield _stream_event('error', {'detail': str(exc)})
+        except Exception:
+            session.rollback()
+            logger.exception('流式知识库问答失败。')
+            yield _stream_event('error', {'detail': '知识库问答失败，请稍后重试。'})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type='text/event-stream',
+        headers={
+            'Cache-Control': 'no-cache',
+            'X-Accel-Buffering': 'no',
+        },
     )
 
 
@@ -265,6 +387,85 @@ async def evaluate(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
+
+
+def _start_conversation_answer(
+    conversation: AiChatConversation,
+    payload: RagConversationAnswerRequest,
+    session: Session,
+) -> tuple[list[RagHistoryMessage], AiChatMessage, int]:
+    history = _conversation_history(conversation.id, session)
+    next_sequence = session.scalar(
+        select(func.coalesce(func.max(AiChatMessage.sequence), 0)).where(
+            AiChatMessage.conversation_id == conversation.id
+        )
+    ) + 1
+    user_message = AiChatMessage(
+        conversation_id=conversation.id,
+        sequence=next_sequence,
+        role='user',
+        content=payload.query,
+    )
+    if not history:
+        conversation.title = _conversation_title(payload.query)
+    conversation.updated_at = datetime.now(timezone.utc)
+    session.add(user_message)
+    session.commit()
+    session.refresh(user_message)
+    return history, user_message, next_sequence
+
+
+def _finish_conversation_answer(
+    conversation: AiChatConversation,
+    user_message: AiChatMessage,
+    next_sequence: int,
+    result: RagAnswerResponse,
+    session: Session,
+) -> RagConversationAnswerResponse:
+    assistant_message = AiChatMessage(
+        conversation_id=conversation.id,
+        sequence=next_sequence + 1,
+        role='assistant',
+        content=result.answer,
+        citations=[item.model_dump(mode='json') for item in result.citations],
+        evaluation=result.evaluation.model_dump(mode='json'),
+        provider=result.provider,
+        model=result.model,
+    )
+    conversation.updated_at = datetime.now(timezone.utc)
+    session.add(assistant_message)
+    session.commit()
+    session.refresh(assistant_message)
+    return RagConversationAnswerResponse(
+        **result.model_dump(),
+        conversation_id=conversation.id,
+        conversation_title=conversation.title,
+        user_message_id=user_message.id,
+        assistant_message_id=assistant_message.id,
+    )
+
+
+def _progress_event(
+    step: int,
+    label: str,
+    event_status: str,
+    percent: int,
+) -> str:
+    return _stream_event(
+        'progress',
+        {
+            'step': step,
+            'total': ANSWER_PROGRESS_TOTAL_STEPS,
+            'label': label,
+            'status': event_status,
+            'percent': percent,
+        },
+    )
+
+
+def _stream_event(event: str, payload: dict) -> str:
+    data = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    return f'event: {event}\ndata: {data}\n\n'
 
 
 def _conversation_summary(

@@ -43,6 +43,11 @@ class RagConversationCreate(BaseModel):
     knowledge_base_id: uuid.UUID
 
 
+class RagRecommendedQuestion(BaseModel):
+    question: str
+    max_relevance_score: float
+
+
 class RagConversationAnswerRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     top_k: int | None = Field(

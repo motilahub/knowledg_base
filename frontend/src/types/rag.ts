@@ -55,6 +55,19 @@ export interface RagConversationDetail extends RagConversationSummary {
   messages: RagConversationMessage[]
 }
 
+export interface RagRecommendedQuestion {
+  question: string
+  max_relevance_score: number
+}
+
+export interface RagAnswerProgress {
+  step: number
+  total: number
+  label: string
+  status: 'active' | 'completed'
+  percent: number
+}
+
 export interface RagConversationAnswerResponse extends RagAnswerResponse {
   conversation_id: string
   conversation_title: string
