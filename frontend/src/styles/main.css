@@ -710,6 +710,20 @@ body,
   border-radius: 6px;
 }
 
+.rag-message-assistant .rag-message-avatar {
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid #dbe3ee;
+}
+
+.rag-message-avatar-image {
+  display: block;
+  width: 140%;
+  height: 140%;
+  object-fit: cover;
+  transform: translate(11%, -13%);
+}
+
 .rag-message-user .rag-message-avatar {
   color: #ffffff;
   background: #374151;
@@ -817,6 +831,82 @@ body,
   border-radius: 50%;
 }
 
+.rag-answer-stage-body {
+  display: grid;
+  min-width: 0;
+  padding-bottom: 10px;
+}
+
+.rag-answer-stage-toggle {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.rag-answer-stage-toggle:hover {
+  color: #2563eb;
+}
+
+.rag-answer-stage-arrow {
+  flex: 0 0 auto;
+  font-size: 10px;
+  transition: transform 160ms ease;
+}
+
+.rag-answer-stage-arrow.is-open {
+  transform: rotate(90deg);
+}
+
+.rag-answer-stage-detail-body {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 180ms ease;
+}
+
+.rag-answer-stage-detail-body.is-open {
+  grid-template-rows: 1fr;
+}
+
+.rag-answer-stage-detail {
+  min-height: 0;
+  margin: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: #64748b;
+  line-height: 1.6;
+  background: #f8fafc;
+  border-left: 2px solid #cbd5e1;
+  transition: padding 180ms ease;
+}
+
+.rag-answer-stage-detail-body.is-open .rag-answer-stage-detail {
+  margin-top: 4px;
+  padding: 6px 8px;
+}
+
+.rag-answer-stage.is-active .rag-answer-stage-detail {
+  color: #1e40af;
+  background: #eff6ff;
+  border-left-color: #60a5fa;
+}
+
+.rag-answer-stage.is-failed .rag-answer-stage-detail {
+  color: #991b1b;
+  background: #fef2f2;
+  border-left-color: #dc2626;
+}
+
 .rag-answer-stage.is-active,
 .rag-answer-stage.is-completed {
   color: #1f2937;
@@ -855,75 +945,6 @@ body,
 
 .rag-process-summary-title .anticon.is-failed {
   color: #dc2626;
-}
-
-.rag-process-error {
-  display: grid;
-  gap: 4px;
-  margin-top: 8px;
-  padding: 9px 10px;
-  color: #991b1b;
-  font-size: 12px;
-  background: #fef2f2;
-  border-left: 2px solid #dc2626;
-}
-
-.rag-process-error p {
-  margin: 0;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.rag-scope-assessment,
-.rag-query-analysis {
-  display: grid;
-  gap: 4px;
-  margin-top: 8px;
-  padding: 9px 10px;
-  color: #475569;
-  font-size: 12px;
-  background: #f8fafc;
-  border-left: 2px solid #60a5fa;
-}
-
-.rag-scope-assessment {
-  border-left-color: #16a34a;
-}
-
-.rag-scope-assessment.is-out-of-scope {
-  background: #fff7ed;
-  border-left-color: #f97316;
-}
-
-.rag-scope-assessment > span,
-.rag-query-analysis > span {
-  color: #64748b;
-}
-
-.rag-scope-assessment > strong,
-.rag-query-analysis > strong {
-  color: #1f2937;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.rag-scope-assessment > p {
-  margin: 0;
-  color: #64748b;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.rag-query-intents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.rag-query-intents .ant-tag {
-  margin: 0;
 }
 
 .rag-process-summary {
@@ -1373,7 +1394,10 @@ body,
   .rag-pane-toggle.ant-btn,
   .rag-process-summary-body,
   .rag-process-summary-content,
-  .rag-process-summary-arrow {
+  .rag-process-summary-arrow,
+  .rag-answer-stage-arrow,
+  .rag-answer-stage-detail-body,
+  .rag-answer-stage-detail {
     transition: none;
   }
 }

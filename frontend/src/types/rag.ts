@@ -91,6 +91,11 @@ export interface RagAnswerProgress {
   percent: number
 }
 
+export interface RagStageDetail {
+  step: number
+  detail: string
+}
+
 export interface RagConversationAnswerResponse extends RagAnswerResponse {
   conversation_id: string
   conversation_title: string

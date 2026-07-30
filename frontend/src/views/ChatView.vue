@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CheckOutlined from '@ant-design/icons-vue/CheckOutlined'
+import CaretRightOutlined from '@ant-design/icons-vue/CaretRightOutlined'
 import CloseCircleOutlined from '@ant-design/icons-vue/CloseCircleOutlined'
 import DeleteOutlined from '@ant-design/icons-vue/DeleteOutlined'
 import FileSearchOutlined from '@ant-design/icons-vue/FileSearchOutlined'
@@ -18,6 +19,7 @@ import axios from 'axios'
 import { message } from 'ant-design-vue'
 import { nextTick, onMounted, ref } from 'vue'
 
+import assistantAvatar from '../images/head_img.gif'
 import { api } from '../services/api'
 import { streamConversationAnswer } from '../services/rag-stream'
 import type { KnowledgeBaseRecord } from '../types/knowledge-base'
@@ -30,6 +32,7 @@ import type {
   RagQueryAnalysis,
   RagScopeAssessment,
   RagScoreSummary,
+  RagStageDetail,
 } from '../types/rag'
 
 interface ConversationMessage {
@@ -45,6 +48,7 @@ interface ConversationMessage {
     total: number
     label: string
     detail: string
+    stageDetails: Record<number, string>
   }
   model?: string
 }
@@ -66,15 +70,17 @@ const answering = ref(false)
 const answerProgress = ref<RagAnswerProgress>()
 const activeQueryAnalysis = ref<RagQueryAnalysis>()
 const activeScopeAssessment = ref<RagScopeAssessment>()
+const activeStageDetails = ref<Record<number, string>>({})
 const streamingAnswer = ref('')
 const openProcessIds = ref<Set<string>>(new Set())
+const collapsedStageDetailKeys = ref<Set<string>>(new Set())
 const conversationElement = ref<HTMLElement>()
 const activeCitations = ref<RagCitation[]>([])
 const activeEvaluation = ref<RagScoreSummary>()
 const citationDrawerOpen = ref(false)
 const selectedCitation = ref<RagCitation>()
 
-const answerStages = ['范围判断', '语义理解', '向量召回', 'Rerank重排', '生成回答', '保存结果']
+const answerStages = ['范围判断', '语义理解', '向量召回', 'Rerank重排', '生成回答', '完成']
 
 const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   timeZone: __APP_TIMEZONE__,
@@ -162,8 +168,10 @@ function clearConversation() {
   answerProgress.value = undefined
   activeQueryAnalysis.value = undefined
   activeScopeAssessment.value = undefined
+  activeStageDetails.value = {}
   streamingAnswer.value = ''
   openProcessIds.value = new Set()
+  collapsedStageDetailKeys.value = new Set()
   draft.value = ''
 }
 
@@ -203,6 +211,7 @@ async function selectConversation(conversationId: string) {
       model: item.model ?? undefined,
     }))
     openProcessIds.value = new Set()
+    collapsedStageDetailKeys.value = new Set()
     const latestAssistant = [...data.messages].reverse().find(item => item.role === 'assistant')
     activeCitations.value = latestAssistant?.citations ?? []
     activeEvaluation.value = latestAssistant?.scope_assessment?.in_scope === false
@@ -259,6 +268,10 @@ async function sendMessage(question?: string) {
   streamingAnswer.value = ''
   activeQueryAnalysis.value = undefined
   activeScopeAssessment.value = undefined
+  activeStageDetails.value = {}
+  collapsedStageDetailKeys.value = new Set(
+    [...collapsedStageDetailKeys.value].filter(key => !key.startsWith('active:')),
+  )
   answerProgress.value = {
     step: 1,
     total: answerStages.length,
@@ -280,6 +293,13 @@ async function sendMessage(question?: string) {
       },
       onScopeAssessment(assessment) {
         activeScopeAssessment.value = assessment
+        void scrollToBottom()
+      },
+      onStageDetail(stageDetail: RagStageDetail) {
+        activeStageDetails.value = {
+          ...activeStageDetails.value,
+          [stageDetail.step]: stageDetail.detail,
+        }
         void scrollToBottom()
       },
       onDelta(content) {
@@ -304,6 +324,7 @@ async function sendMessage(question?: string) {
     answerProgress.value = undefined
     activeQueryAnalysis.value = undefined
     activeScopeAssessment.value = undefined
+    activeStageDetails.value = {}
     streamingAnswer.value = ''
     window.setTimeout(
       () => setProcessOpen(data.assistant_message_id, false),
@@ -331,6 +352,7 @@ async function sendMessage(question?: string) {
         total: failedProgress?.total ?? answerStages.length,
         label: failedProgress?.label ?? '处理问题',
         detail,
+        stageDetails: { ...activeStageDetails.value },
       },
     })
     setProcessOpen(errorMessageId, true)
@@ -340,6 +362,7 @@ async function sendMessage(question?: string) {
     answerProgress.value = undefined
     activeQueryAnalysis.value = undefined
     activeScopeAssessment.value = undefined
+    activeStageDetails.value = {}
     streamingAnswer.value = ''
     await scrollToBottom()
   }
@@ -383,6 +406,49 @@ function messageStages(item: ConversationMessage) {
   return item.scopeAssessment || item.processFailure ? answerStages : answerStages.slice(1)
 }
 
+function activeStageDetail(index: number) {
+  if (index === answerStages.length - 1) return ''
+  const step = index + 1
+  const detail = activeStageDetails.value[step]
+  if (detail) return detail
+  if (answerProgress.value?.step === step) return answerProgress.value.label
+  return ''
+}
+
+function historicalStageDetail(item: ConversationMessage, stage: string) {
+  if (stage === '完成') return ''
+  const step = answerStages.indexOf(stage) + 1
+  if (item.processFailure?.failedStep === step) {
+    return `${item.processFailure.label}失败：${item.processFailure.detail}`
+  }
+  const failureDetail = item.processFailure?.stageDetails[step]
+  if (failureDetail) return failureDetail
+  if (stage === '范围判断' && item.scopeAssessment) {
+    return `方向相关性 ${percentage(item.scopeAssessment.relevance_score)}，${
+      item.scopeAssessment.in_scope ? '进入后续流程' : '结束本次知识检索'
+    }。${item.scopeAssessment.reason}`
+  }
+  if (stage === '语义理解' && item.queryAnalysis) {
+    const intents = item.queryAnalysis.intents.length
+      ? `；意图：${item.queryAnalysis.intents.join('、')}`
+      : ''
+    return `规范问题：${item.queryAnalysis.normalized_query}${intents}`
+  }
+  if (stage === '向量召回' && item.evaluation) {
+    return `召回 ${item.evaluation.retrieved_count} 个候选知识点，其中 ${
+      item.evaluation.relevant_count
+    } 个达到相关性阈值。`
+  }
+  if (stage === 'Rerank重排' && item.evaluation) {
+    const method = item.evaluation.rerank_applied ? 'Rerank' : '向量分数'
+    return `${method}排序完成，最高相关性 ${percentage(
+      item.evaluation.max_relevance_score,
+    )}。`
+  }
+  if (stage === '生成回答' && item.model) return `使用 ${item.model} 完成回答生成。`
+  return ''
+}
+
 function isProcessOpen(messageId: string) {
   return openProcessIds.value.has(messageId)
 }
@@ -396,6 +462,25 @@ function setProcessOpen(messageId: string, open: boolean) {
 
 function toggleProcess(messageId: string) {
   setProcessOpen(messageId, !isProcessOpen(messageId))
+}
+
+function activeStageDetailKey(index: number) {
+  return `active:${index + 1}`
+}
+
+function historicalStageDetailKey(messageId: string, stage: string) {
+  return `${messageId}:${answerStages.indexOf(stage) + 1}`
+}
+
+function isStageDetailOpen(key: string) {
+  return !collapsedStageDetailKeys.value.has(key)
+}
+
+function toggleStageDetail(key: string) {
+  const nextKeys = new Set(collapsedStageDetailKeys.value)
+  if (nextKeys.has(key)) nextKeys.delete(key)
+  else nextKeys.add(key)
+  collapsedStageDetailKeys.value = nextKeys
 }
 
 function showCitation(citation: RagCitation) {
@@ -517,7 +602,13 @@ onMounted(loadKnowledgeBases)
             >
               <div class="rag-message-avatar">
                 <UserOutlined v-if="item.role === 'user'" />
-                <RobotOutlined v-else />
+                <img
+                  v-else
+                  :src="assistantAvatar"
+                  class="rag-message-avatar-image"
+                  alt=""
+                  aria-hidden="true"
+                />
               </div>
               <div class="rag-message-content">
                 <div
@@ -545,7 +636,7 @@ onMounted(loadKnowledgeBases)
                     <span v-else>
                       已完成 · {{ messageStages(item).length }}/{{ messageStages(item).length }} · 100%
                     </span>
-                    <RightOutlined class="rag-process-summary-arrow" />
+                    <CaretRightOutlined class="rag-process-summary-arrow" />
                   </button>
                   <div class="rag-process-summary-body">
                     <div class="rag-process-summary-content">
@@ -566,32 +657,53 @@ onMounted(loadKnowledgeBases)
                             />
                             <span v-else>{{ index + 1 }}</span>
                           </span>
-                          <span>{{ stage }}</span>
-                        </div>
-                      </div>
-                      <div v-if="item.processFailure" class="rag-process-error">
-                        <strong>{{ item.processFailure.label }}失败</strong>
-                        <p>{{ item.processFailure.detail }}</p>
-                      </div>
-                      <div
-                        v-if="item.scopeAssessment"
-                        class="rag-scope-assessment"
-                        :class="{ 'is-out-of-scope': !item.scopeAssessment.in_scope }"
-                      >
-                        <span>范围判断</span>
-                        <strong>
-                          {{ item.scopeAssessment.in_scope ? '通过' : '范围外' }}
-                          · {{ percentage(item.scopeAssessment.relevance_score) }}
-                        </strong>
-                        <p>{{ item.scopeAssessment.reason }}</p>
-                      </div>
-                      <div v-if="item.queryAnalysis" class="rag-query-analysis">
-                        <span>理解为</span>
-                        <strong>{{ item.queryAnalysis.normalized_query }}</strong>
-                        <div v-if="item.queryAnalysis.intents.length" class="rag-query-intents">
-                          <a-tag v-for="intent in item.queryAnalysis.intents" :key="intent">
-                            {{ intent }}
-                          </a-tag>
+                          <div class="rag-answer-stage-body">
+                            <button
+                              v-if="
+                                historicalStageDetail(item, stage)
+                                && !['pending', 'skipped'].includes(
+                                  historicalStageStatus(item, index),
+                                )
+                              "
+                              type="button"
+                              class="rag-answer-stage-toggle"
+                              :aria-expanded="isStageDetailOpen(
+                                historicalStageDetailKey(item.id, stage),
+                              )"
+                              @click="toggleStageDetail(
+                                historicalStageDetailKey(item.id, stage),
+                              )"
+                            >
+                              <span>{{ stage }}</span>
+                              <CaretRightOutlined
+                                class="rag-answer-stage-arrow"
+                                :class="{
+                                  'is-open': isStageDetailOpen(
+                                    historicalStageDetailKey(item.id, stage),
+                                  ),
+                                }"
+                              />
+                            </button>
+                            <span v-else>{{ stage }}</span>
+                            <div
+                              v-if="
+                                historicalStageDetail(item, stage)
+                                && !['pending', 'skipped'].includes(
+                                  historicalStageStatus(item, index),
+                                )
+                              "
+                              class="rag-answer-stage-detail-body"
+                              :class="{
+                                'is-open': isStageDetailOpen(
+                                  historicalStageDetailKey(item.id, stage),
+                                ),
+                              }"
+                            >
+                              <p class="rag-answer-stage-detail">
+                                {{ historicalStageDetail(item, stage) }}
+                              </p>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -625,7 +737,14 @@ onMounted(loadKnowledgeBases)
             </div>
 
             <div v-if="answering" class="rag-message-row rag-message-assistant">
-              <div class="rag-message-avatar"><RobotOutlined /></div>
+              <div class="rag-message-avatar">
+                <img
+                  :src="assistantAvatar"
+                  class="rag-message-avatar-image"
+                  alt=""
+                  aria-hidden="true"
+                />
+              </div>
               <div class="rag-message-content">
                 <div class="rag-message-bubble rag-answering">
                   <div class="rag-answer-progress-header">
@@ -651,32 +770,40 @@ onMounted(loadKnowledgeBases)
                         <MinusOutlined v-else-if="answerStageStatus(index) === 'skipped'" />
                         <span v-else>{{ index + 1 }}</span>
                       </span>
-                      <span>{{ stage }}</span>
+                      <div class="rag-answer-stage-body">
+                        <button
+                          v-if="activeStageDetail(index)"
+                          type="button"
+                          class="rag-answer-stage-toggle"
+                          :aria-expanded="isStageDetailOpen(activeStageDetailKey(index))"
+                          @click="toggleStageDetail(activeStageDetailKey(index))"
+                        >
+                          <span>{{ stage }}</span>
+                          <CaretRightOutlined
+                            class="rag-answer-stage-arrow"
+                            :class="{
+                              'is-open': isStageDetailOpen(activeStageDetailKey(index)),
+                            }"
+                          />
+                        </button>
+                        <span v-else>{{ stage }}</span>
+                        <div
+                          v-if="activeStageDetail(index)"
+                          class="rag-answer-stage-detail-body"
+                          :class="{
+                            'is-open': isStageDetailOpen(activeStageDetailKey(index)),
+                          }"
+                        >
+                          <p class="rag-answer-stage-detail">{{ activeStageDetail(index) }}</p>
+                        </div>
+                        <div
+                          v-if="index === 4 && streamingAnswer"
+                          class="rag-streaming-answer"
+                        >
+                          {{ streamingAnswer }}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  <div
-                    v-if="activeScopeAssessment"
-                    class="rag-scope-assessment"
-                    :class="{ 'is-out-of-scope': !activeScopeAssessment.in_scope }"
-                  >
-                    <span>范围判断</span>
-                    <strong>
-                      {{ activeScopeAssessment.in_scope ? '通过' : '范围外' }}
-                      · {{ percentage(activeScopeAssessment.relevance_score) }}
-                    </strong>
-                    <p>{{ activeScopeAssessment.reason }}</p>
-                  </div>
-                  <div v-if="activeQueryAnalysis" class="rag-query-analysis">
-                    <span>{{ activeQueryAnalysis.fallback_used ? '已回退原问题' : '理解为' }}</span>
-                    <strong>{{ activeQueryAnalysis.normalized_query }}</strong>
-                    <div v-if="activeQueryAnalysis.intents.length" class="rag-query-intents">
-                      <a-tag v-for="intent in activeQueryAnalysis.intents" :key="intent">
-                        {{ intent }}
-                      </a-tag>
-                    </div>
-                  </div>
-                  <div v-if="streamingAnswer" class="rag-streaming-answer">
-                    {{ streamingAnswer }}
                   </div>
                 </div>
               </div>

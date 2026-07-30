@@ -116,6 +116,12 @@ async def _assess_scope_node(state: RagWorkflowState) -> dict:
     get_stream_writer()(
         {'event': 'scope_assessment', 'payload': assessment.model_dump(mode='json')}
     )
+    _write_stage_detail(
+        1,
+        f'方向相关性 {round(assessment.relevance_score * 100)}%，'
+        f'{"进入后续流程" if assessment.in_scope else "结束本次知识检索"}。'
+        f'{assessment.reason}',
+    )
     result: dict = {'scope_assessment': assessment}
     if not assessment.in_scope:
         prepared = prepare_scope_rejection(state['query'], assessment)
@@ -141,6 +147,7 @@ async def _understand_query_node(state: RagWorkflowState) -> dict:
     get_stream_writer()(
         {'event': 'query_analysis', 'payload': analysis.model_dump(mode='json')}
     )
+    _write_stage_detail(2, f'规范问题：{analysis.normalized_query}')
     return {'query_analysis': analysis}
 
 
@@ -154,7 +161,9 @@ async def _retrieve_node(state: RagWorkflowState) -> dict:
             for query in queries
         ]
     )
-    return {'candidates': _merge_candidates(results)}
+    candidates = _merge_candidates(results)
+    _write_stage_detail(3, f'已召回 {len(candidates)} 个候选知识点。')
+    return {'candidates': candidates}
 
 
 async def _rerank_node(state: RagWorkflowState) -> dict:
@@ -171,6 +180,12 @@ async def _rerank_node(state: RagWorkflowState) -> dict:
         ranked,
         rerank_applied,
     )
+    ranking_method = 'Rerank' if rerank_applied else '向量分数'
+    _write_stage_detail(
+        4,
+        f'{ranking_method}排序完成，选出 {len(ranked)} 个知识点，'
+        f'最高相关性 {round(prepared.evaluation.max_relevance_score * 100)}%。',
+    )
     return {
         'ranked': ranked,
         'rerank_applied': rerank_applied,
@@ -185,6 +200,7 @@ async def _generate_node(state: RagWorkflowState) -> dict:
         get_stream_writer()(
             {'event': 'delta', 'payload': {'content': prepared.immediate_answer}}
         )
+        _write_stage_detail(5, '已生成知识库直接结论。')
         return {'answer': prepared.immediate_answer}
     if prepared.request is None:
         raise LlmRequestError('回答请求未正确生成。')
@@ -196,6 +212,7 @@ async def _generate_node(state: RagWorkflowState) -> dict:
     answer = ''.join(answer_parts).strip()
     if not answer:
         raise LlmRequestError('模型未返回回答内容。')
+    _write_stage_detail(5, f'回答生成完成，共 {len(answer)} 个字符。')
     return {'answer': answer}
 
 
@@ -244,6 +261,15 @@ def _write_progress(step: int, label: str) -> None:
                 'status': 'active',
                 'percent': round((step - 1) / total_steps * 100),
             },
+        }
+    )
+
+
+def _write_stage_detail(step: int, detail: str) -> None:
+    get_stream_writer()(
+        {
+            'event': 'stage_detail',
+            'payload': {'step': step, 'detail': detail},
         }
     )
 
