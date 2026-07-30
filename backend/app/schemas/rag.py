@@ -1,0 +1,90 @@
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.config import get_settings
+
+settings = get_settings()
+
+
+class RagHistoryMessage(BaseModel):
+    role: Literal['user', 'assistant']
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class RagQueryRequest(BaseModel):
+    knowledge_base_id: uuid.UUID
+    query: str = Field(min_length=1, max_length=2000)
+    top_k: int | None = Field(
+        default=None,
+        ge=1,
+        le=settings.rag_retrieval_max_top_k,
+    )
+
+    @field_validator('query')
+    @classmethod
+    def validate_query(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError('问题不能为空。')
+        return normalized
+
+
+class RagAnswerRequest(RagQueryRequest):
+    history: list[RagHistoryMessage] = Field(
+        default_factory=list,
+        max_length=settings.rag_history_max_messages,
+    )
+
+
+class RagEvaluationRequest(RagQueryRequest):
+    expected_chunk_ids: list[uuid.UUID] = Field(min_length=1)
+
+
+class RagCitation(BaseModel):
+    rank: int
+    chunk_id: uuid.UUID
+    document_id: uuid.UUID
+    original_name: str
+    page_number: int
+    chunk_index: int
+    content: str
+    vector_score: float
+    rerank_score: float | None
+    relevance_score: float
+
+
+class RagScoreSummary(BaseModel):
+    retrieved_count: int
+    relevant_count: int
+    max_relevance_score: float
+    average_relevance_score: float
+    confidence: Literal['high', 'medium', 'low', 'none']
+    rerank_applied: bool
+
+
+class RagRetrieveResponse(BaseModel):
+    query: str
+    citations: list[RagCitation]
+    evaluation: RagScoreSummary
+
+
+class RagAnswerResponse(RagRetrieveResponse):
+    provider: Literal['openai', 'ollama']
+    model: str
+    answer: str
+
+
+class RagGroundTruthMetrics(BaseModel):
+    expected_count: int
+    matched_count: int
+    precision_at_k: float
+    recall_at_k: float
+    hit_at_k: bool
+    mean_reciprocal_rank: float
+    matched_chunk_ids: list[uuid.UUID]
+
+
+class RagEvaluationResponse(RagRetrieveResponse):
+    metrics: RagGroundTruthMetrics

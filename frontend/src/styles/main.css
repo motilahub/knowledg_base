@@ -442,6 +442,300 @@ body,
   overflow: auto;
 }
 
+.rag-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.rag-toolbar {
+  display: flex;
+  flex: 0 0 60px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.rag-toolbar-leading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rag-knowledge-select {
+  min-width: 0;
+  width: 280px;
+}
+
+.rag-session-status {
+  color: #64748b;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.rag-main {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  min-height: 0;
+}
+
+.rag-conversation-pane {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: #f8fafc;
+}
+
+.rag-messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 24px clamp(16px, 4vw, 64px);
+  overflow-y: auto;
+}
+
+.rag-empty-state {
+  display: flex;
+  height: 100%;
+  min-height: 180px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #64748b;
+  font-size: 16px;
+}
+
+.rag-empty-state .anticon {
+  color: #2563eb;
+  font-size: 22px;
+}
+
+.rag-message-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 22px;
+}
+
+.rag-message-user {
+  flex-direction: row-reverse;
+}
+
+.rag-message-avatar {
+  display: grid;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  color: #1d4ed8;
+  background: #dbeafe;
+  border-radius: 6px;
+}
+
+.rag-message-user .rag-message-avatar {
+  color: #ffffff;
+  background: #374151;
+}
+
+.rag-message-content {
+  max-width: min(780px, calc(100% - 42px));
+  min-width: 0;
+}
+
+.rag-message-bubble {
+  padding: 11px 14px;
+  overflow-wrap: anywhere;
+  color: #1f2937;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+}
+
+.rag-message-user .rag-message-bubble {
+  color: #ffffff;
+  background: #2563eb;
+  border-color: #2563eb;
+}
+
+.rag-answering {
+  display: flex;
+  align-items: center;
+  min-width: 52px;
+  min-height: 44px;
+}
+
+.rag-message-meta,
+.rag-inline-citations {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.rag-inline-citations button {
+  padding: 0;
+  color: #2563eb;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.rag-inline-citations button:hover {
+  text-decoration: underline;
+}
+
+.rag-composer {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  gap: 10px;
+  padding: 14px clamp(16px, 4vw, 64px) 18px;
+  background: #ffffff;
+  border-top: 1px solid #e5e7eb;
+}
+
+.rag-composer textarea {
+  width: 100%;
+  min-width: 0;
+  resize: none;
+  line-height: 1.6;
+}
+
+.rag-composer > * {
+  min-width: 0;
+}
+
+.rag-send-button {
+  width: 40px;
+  height: 40px;
+}
+
+.rag-evidence-pane {
+  min-width: 0;
+  overflow-y: auto;
+  background: #ffffff;
+  border-left: 1px solid #e5e7eb;
+}
+
+.rag-evidence-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  padding: 12px 16px;
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.rag-evidence-header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rag-evidence-header span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.rag-source-list {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+}
+
+.rag-source-item {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 12px;
+  color: #1f2937;
+  text-align: left;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.rag-source-item:hover {
+  background: #f8fbff;
+  border-color: #93c5fd;
+}
+
+.rag-source-rank,
+.rag-source-item > span:not(.rag-source-rank) {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.rag-source-rank {
+  color: #2563eb;
+  font-weight: 650;
+}
+
+.rag-source-item strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rag-source-item p {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.rag-evidence-pane .ant-empty {
+  margin-top: 80px;
+}
+
+.rag-citation-detail {
+  display: grid;
+  gap: 16px;
+}
+
+.rag-citation-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.rag-citation-detail pre {
+  margin: 0;
+  padding: 14px;
+  overflow-wrap: anywhere;
+  color: #1f2937;
+  font: inherit;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+}
+
 @media (max-width: 900px) {
   .admin-layout .admin-header {
     gap: 12px;
@@ -453,6 +747,24 @@ body,
   }
 
   .header-env {
+    display: none;
+  }
+
+  .rag-main {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+}
+
+@media (max-width: 760px) {
+  .rag-main {
+    display: block;
+  }
+
+  .rag-conversation-pane {
+    height: 100%;
+  }
+
+  .rag-evidence-pane {
     display: none;
   }
 }
@@ -507,5 +819,48 @@ body,
   .documents-workspace .document-list > .ant-table-wrapper,
   .knowledge-bases-workspace .document-list > .ant-table-wrapper {
     padding: 0 12px 12px;
+  }
+
+  .rag-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 32px;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .rag-toolbar-leading {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .rag-toolbar > .ant-btn {
+    width: 32px;
+    padding: 0;
+  }
+
+  .rag-knowledge-select {
+    width: 100% !important;
+  }
+
+  .rag-session-status {
+    display: none;
+  }
+
+  .rag-messages {
+    padding: 18px 12px;
+  }
+
+  .rag-composer {
+    display: flex;
+    padding: 12px;
+  }
+
+  .rag-composer .ant-input {
+    flex: 1 1 0;
+    width: 0 !important;
+  }
+
+  .rag-send-button {
+    flex: 0 0 40px;
   }
 }

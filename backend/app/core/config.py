@@ -67,6 +67,21 @@ class Settings(BaseSettings):
     embedding_batch_size: int = Field(gt=0)
     embedding_request_timeout_seconds: float = Field(gt=0)
 
+    rag_retrieval_candidate_count: int = Field(gt=0)
+    rag_retrieval_top_k: int = Field(gt=0)
+    rag_retrieval_max_top_k: int = Field(gt=0)
+    rag_relevance_threshold: float = Field(ge=0, le=1)
+    rag_high_relevance_threshold: float = Field(ge=0, le=1)
+    rag_rerank_enabled: bool
+    rag_rerank_weight: float = Field(ge=0, le=1)
+    rag_rerank_temperature: float = Field(ge=0, le=2)
+    rag_rerank_content_max_chars: int = Field(gt=0)
+    rag_rerank_fallback_enabled: bool
+    rag_answer_temperature: float = Field(ge=0, le=2)
+    rag_context_max_chars: int = Field(gt=0)
+    rag_history_max_messages: int = Field(gt=0)
+    rag_citation_snippet_max_chars: int = Field(gt=0)
+
     llm_provider: Literal['openai', 'ollama']
     llm_model: str
     llm_request_timeout_seconds: float = Field(gt=0)
@@ -104,6 +119,23 @@ class Settings(BaseSettings):
         if self.ocr_refine_tile_overlap >= self.ocr_refine_tile_height:
             raise ValueError(
                 'OCR_REFINE_TILE_OVERLAP 必须小于 OCR_REFINE_TILE_HEIGHT。'
+            )
+        if self.rag_retrieval_top_k > self.rag_retrieval_candidate_count:
+            raise ValueError(
+                'RAG_RETRIEVAL_TOP_K 不能大于 RAG_RETRIEVAL_CANDIDATE_COUNT。'
+            )
+        if self.rag_retrieval_top_k > self.rag_retrieval_max_top_k:
+            raise ValueError(
+                'RAG_RETRIEVAL_TOP_K 不能大于 RAG_RETRIEVAL_MAX_TOP_K。'
+            )
+        if self.rag_retrieval_max_top_k > self.rag_retrieval_candidate_count:
+            raise ValueError(
+                'RAG_RETRIEVAL_MAX_TOP_K 不能大于 '
+                'RAG_RETRIEVAL_CANDIDATE_COUNT。'
+            )
+        if self.rag_high_relevance_threshold < self.rag_relevance_threshold:
+            raise ValueError(
+                'RAG_HIGH_RELEVANCE_THRESHOLD 不能小于 RAG_RELEVANCE_THRESHOLD。'
             )
         try:
             separators = json.loads(self.chunk_separators_json)

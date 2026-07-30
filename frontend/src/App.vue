@@ -3,6 +3,7 @@ import DatabaseOutlined from '@ant-design/icons-vue/DatabaseOutlined'
 import FileTextOutlined from '@ant-design/icons-vue/FileTextOutlined'
 import MenuFoldOutlined from '@ant-design/icons-vue/MenuFoldOutlined'
 import MenuUnfoldOutlined from '@ant-design/icons-vue/MenuUnfoldOutlined'
+import MessageOutlined from '@ant-design/icons-vue/MessageOutlined'
 import MonitorOutlined from '@ant-design/icons-vue/MonitorOutlined'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import { computed, ref } from 'vue'
@@ -53,9 +54,9 @@ function handleSiderBreakpoint(broken: boolean) {
         class="admin-menu"
         @click="navigate"
       >
-        <a-menu-item key="status">
-          <template #icon><MonitorOutlined /></template>
-          系统状态
+        <a-menu-item key="chat">
+          <template #icon><MessageOutlined /></template>
+          开始问询
         </a-menu-item>
         <a-menu-item key="documents">
           <template #icon><FileTextOutlined /></template>
@@ -64,6 +65,10 @@ function handleSiderBreakpoint(broken: boolean) {
         <a-menu-item key="knowledge-bases">
           <template #icon><DatabaseOutlined /></template>
           知识库管理
+        </a-menu-item>
+        <a-menu-item key="status">
+          <template #icon><MonitorOutlined /></template>
+          系统状态
         </a-menu-item>
       </a-menu>
     </a-layout-sider>

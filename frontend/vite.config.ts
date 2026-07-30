@@ -53,6 +53,9 @@ export default defineConfig(({ mode }) => {
       __FRONTEND_DOCUMENT_PROCESS_TIMEOUT_MS__: JSON.stringify(
         positiveInteger(env, 'FRONTEND_DOCUMENT_PROCESS_TIMEOUT_MS'),
       ),
+      __FRONTEND_RAG_TIMEOUT_MS__: JSON.stringify(
+        positiveInteger(env, 'FRONTEND_RAG_TIMEOUT_MS'),
+      ),
       __APP_TIMEZONE__: JSON.stringify(requiredValue(env, 'APP_TIMEZONE')),
       __ALLOWED_DOCUMENT_EXTENSIONS__: JSON.stringify(
         requiredValue(env, 'ALLOWED_DOCUMENT_EXTENSIONS'),
@@ -69,6 +72,9 @@ export default defineConfig(({ mode }) => {
       ),
       __KNOWLEDGE_BASE_LIST_PAGE_SIZE_OPTIONS__: JSON.stringify(
         positiveIntegerList(env, 'KNOWLEDGE_BASE_LIST_PAGE_SIZE_OPTIONS'),
+      ),
+      __RAG_HISTORY_MAX_MESSAGES__: JSON.stringify(
+        positiveInteger(env, 'RAG_HISTORY_MAX_MESSAGES'),
       ),
     },
     server: {

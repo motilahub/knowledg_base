@@ -66,6 +66,22 @@ def delete_document_vectors(document_id: str) -> None:
     get_chunk_collection().delete(where={'document_id': document_id})
 
 
+def query_knowledge_base_vectors(
+    knowledge_base_id: str,
+    query_embedding: list[float],
+    candidate_count: int,
+) -> dict:
+    collection = get_chunk_collection()
+    if not collection.count():
+        return {'ids': [[]], 'documents': [[]], 'metadatas': [[]], 'distances': [[]]}
+    return collection.query(
+        query_embeddings=[query_embedding],
+        n_results=min(candidate_count, collection.count()),
+        where={'knowledge_base_id': knowledge_base_id},
+        include=['documents', 'metadatas', 'distances'],
+    )
+
+
 def check_chroma() -> dict[str, object]:
     try:
         heartbeat = get_chroma_client().heartbeat()

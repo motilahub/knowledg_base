@@ -21,6 +21,12 @@ const router = createRouter({
       component: () => import('../views/KnowledgeBasesView.vue'),
       meta: { title: '知识库管理', workspace: true },
     },
+    {
+      path: '/chat',
+      name: 'chat',
+      component: () => import('../views/ChatView.vue'),
+      meta: { title: 'AI 知识库问答', workspace: true },
+    },
   ],
 })
 
