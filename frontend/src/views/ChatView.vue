@@ -17,7 +17,8 @@ import SendOutlined from '@ant-design/icons-vue/SendOutlined'
 import UserOutlined from '@ant-design/icons-vue/UserOutlined'
 import axios from 'axios'
 import { message } from 'ant-design-vue'
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 import assistantAvatar from '../images/head_img.gif'
 import { api } from '../services/api'
@@ -53,6 +54,7 @@ interface ConversationMessage {
   model?: string
 }
 
+const route = useRoute()
 const knowledgeBases = ref<KnowledgeBaseRecord[]>([])
 const selectedKnowledgeBaseId = ref<string>()
 const conversations = ref<RagConversationSummary[]>([])
@@ -176,6 +178,10 @@ function clearConversation() {
 }
 
 function newConversation() {
+  if (answering.value) {
+    void message.warning('请等待当前回答完成')
+    return
+  }
   clearConversation()
   historyDrawerOpen.value = false
   void loadRecommendations()
@@ -493,6 +499,7 @@ function percentage(value: number) {
 }
 
 onMounted(loadKnowledgeBases)
+watch(() => route.query.new, newConversation)
 </script>
 
 <template>
