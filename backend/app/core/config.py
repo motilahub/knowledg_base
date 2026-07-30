@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     text_file_encodings: str
     pdf_render_dpi: int = Field(gt=0)
     ocr_min_confidence: float = Field(ge=0, le=1)
+    ocr_refine_enabled: bool
+    ocr_refine_gap_height_ratio: float = Field(gt=1)
+    ocr_refine_tile_height: int = Field(gt=0)
+    ocr_refine_tile_overlap: int = Field(ge=0)
+    ocr_refine_max_line_height_ratio: float = Field(gt=1)
+    ocr_result_merge_iou_threshold: float = Field(gt=0, le=1)
+    ocr_result_merge_containment_threshold: float = Field(gt=0, le=1)
     chunk_size: int = Field(gt=0)
     chunk_overlap: int = Field(ge=0)
     chunk_separators_json: str
@@ -94,6 +101,10 @@ class Settings(BaseSettings):
             raise ValueError('API_V1_PREFIX 必须以 / 开头。')
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError('CHUNK_OVERLAP 必须小于 CHUNK_SIZE。')
+        if self.ocr_refine_tile_overlap >= self.ocr_refine_tile_height:
+            raise ValueError(
+                'OCR_REFINE_TILE_OVERLAP 必须小于 OCR_REFINE_TILE_HEIGHT。'
+            )
         try:
             separators = json.loads(self.chunk_separators_json)
         except json.JSONDecodeError as exc:
