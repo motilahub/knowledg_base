@@ -2,9 +2,11 @@
 import DeleteOutlined from '@ant-design/icons-vue/DeleteOutlined'
 import FileSearchOutlined from '@ant-design/icons-vue/FileSearchOutlined'
 import HistoryOutlined from '@ant-design/icons-vue/HistoryOutlined'
+import LeftOutlined from '@ant-design/icons-vue/LeftOutlined'
 import MenuFoldOutlined from '@ant-design/icons-vue/MenuFoldOutlined'
 import MenuUnfoldOutlined from '@ant-design/icons-vue/MenuUnfoldOutlined'
 import PlusOutlined from '@ant-design/icons-vue/PlusOutlined'
+import RightOutlined from '@ant-design/icons-vue/RightOutlined'
 import RobotOutlined from '@ant-design/icons-vue/RobotOutlined'
 import SendOutlined from '@ant-design/icons-vue/SendOutlined'
 import UserOutlined from '@ant-design/icons-vue/UserOutlined'
@@ -36,6 +38,7 @@ const selectedKnowledgeBaseId = ref<string>()
 const conversations = ref<RagConversationSummary[]>([])
 const activeConversationId = ref<string>()
 const historyCollapsed = ref(false)
+const evidenceCollapsed = ref(false)
 const historyDrawerOpen = ref(false)
 const historyLoading = ref(false)
 const conversationLoading = ref(false)
@@ -249,36 +252,13 @@ onMounted(loadKnowledgeBases)
 <template>
   <section class="page page-workspace rag-workspace">
     <div class="rag-shell">
-      <div class="rag-toolbar">
-        <div class="rag-toolbar-leading">
-          <a-tooltip title="历史对话">
-            <a-button
-              class="rag-mobile-history-button"
-              aria-label="历史对话"
-              @click="historyDrawerOpen = true"
-            >
-              <template #icon><HistoryOutlined /></template>
-            </a-button>
-          </a-tooltip>
-          <a-select
-            v-model:value="selectedKnowledgeBaseId"
-            class="rag-knowledge-select"
-            placeholder="选择知识库"
-            :options="knowledgeBases.map(item => ({ label: item.name, value: item.id }))"
-            @change="handleKnowledgeBaseChange"
-          />
-          <span class="rag-session-status">
-            {{ answering ? '正在生成' : '就绪' }}
-          </span>
-        </div>
-        <a-tooltip title="新对话">
-          <a-button aria-label="新对话" @click="newConversation">
-            <template #icon><PlusOutlined /></template>
-          </a-button>
-        </a-tooltip>
-      </div>
-
-      <div class="rag-main" :class="{ 'rag-history-collapsed': historyCollapsed }">
+      <div
+        class="rag-main"
+        :class="{
+          'rag-history-collapsed': historyCollapsed,
+          'rag-evidence-collapsed': evidenceCollapsed,
+        }"
+      >
         <aside class="rag-history-pane">
           <div class="rag-history-header">
             <strong v-if="!historyCollapsed">历史对话</strong>
@@ -295,8 +275,13 @@ onMounted(loadKnowledgeBases)
               </a-button>
             </a-tooltip>
           </div>
-          <div v-if="!historyCollapsed" class="rag-history-list">
-            <a-spin :spinning="historyLoading">
+          <div v-if="!historyCollapsed" class="rag-history-body">
+            <a-button type="primary" block class="rag-new-conversation" @click="newConversation">
+              <template #icon><PlusOutlined /></template>
+              新会话
+            </a-button>
+            <div class="rag-history-list">
+              <a-spin :spinning="historyLoading">
               <div
                 v-for="item in conversations"
                 :key="item.id"
@@ -325,17 +310,26 @@ onMounted(loadKnowledgeBases)
                 </a-popconfirm>
               </div>
               <a-empty v-if="!historyLoading && !conversations.length" description="暂无历史对话" />
-            </a-spin>
+              </a-spin>
+            </div>
           </div>
         </aside>
 
-        <div class="rag-conversation-pane">
+        <div
+          class="rag-conversation-pane"
+          :class="{
+            'rag-conversation-empty': !messages.length && !answering && !conversationLoading,
+          }"
+        >
+          <div class="rag-mobile-pane-actions">
+            <a-tooltip title="历史对话">
+              <a-button aria-label="历史对话" @click="historyDrawerOpen = true">
+                <template #icon><HistoryOutlined /></template>
+              </a-button>
+            </a-tooltip>
+          </div>
           <div ref="conversationElement" class="rag-messages">
             <div v-if="conversationLoading" class="rag-empty-state"><a-spin /></div>
-            <div v-else-if="!messages.length" class="rag-empty-state">
-              <RobotOutlined />
-              <span>开始对话</span>
-            </div>
 
             <div
               v-for="item in messages"
@@ -378,40 +372,76 @@ onMounted(loadKnowledgeBases)
             </div>
           </div>
 
-          <div class="rag-composer">
-            <a-textarea
-              v-model:value="draft"
-              :auto-size="{ minRows: 1, maxRows: 5 }"
-              :disabled="answering || conversationLoading"
-              placeholder="输入问题"
-              @keydown="handleComposerKeydown"
-            />
-            <a-tooltip title="发送">
-              <a-button
-                type="primary"
-                class="rag-send-button"
-                :loading="answering"
-                :disabled="!draft.trim() || !selectedKnowledgeBaseId || conversationLoading"
-                aria-label="发送问题"
-                @click="sendMessage"
-              >
-                <template #icon><SendOutlined /></template>
-              </a-button>
-            </a-tooltip>
+          <div class="rag-composer-shell">
+            <div v-if="!messages.length && !answering" class="rag-composer-intro">
+              <RobotOutlined />
+              <strong>开始对话</strong>
+            </div>
+            <div class="rag-composer">
+              <a-textarea
+                v-model:value="draft"
+                :auto-size="{ minRows: 1, maxRows: 6 }"
+                :disabled="answering || conversationLoading"
+                placeholder="输入问题"
+                @keydown="handleComposerKeydown"
+              />
+              <div class="rag-composer-footer">
+                <a-select
+                  v-model:value="selectedKnowledgeBaseId"
+                  class="rag-knowledge-select"
+                  placeholder="选择知识库"
+                  :options="knowledgeBases.map(item => ({ label: item.name, value: item.id }))"
+                  @change="handleKnowledgeBaseChange"
+                />
+                <div class="rag-composer-submit">
+                  <span class="rag-session-status">
+                    {{ answering ? '正在生成' : '就绪' }}
+                  </span>
+                  <a-tooltip title="发送">
+                    <a-button
+                      type="primary"
+                      shape="circle"
+                      class="rag-send-button"
+                      :loading="answering"
+                      :disabled="!draft.trim() || !selectedKnowledgeBaseId || conversationLoading"
+                      aria-label="发送问题"
+                      @click="sendMessage"
+                    >
+                      <template #icon><SendOutlined /></template>
+                    </a-button>
+                  </a-tooltip>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
         <aside class="rag-evidence-pane">
           <div class="rag-evidence-header">
-            <div>
+            <div v-if="!evidenceCollapsed">
               <strong>引用来源</strong>
               <span>{{ activeCitations.length }} 条</span>
             </div>
-            <a-tag v-if="activeEvaluation" :color="confidenceDisplay[activeEvaluation.confidence].color">
+            <a-tag
+              v-if="!evidenceCollapsed && activeEvaluation"
+              :color="confidenceDisplay[activeEvaluation.confidence].color"
+            >
               {{ percentage(activeEvaluation.max_relevance_score) }}
             </a-tag>
+            <a-tooltip :title="evidenceCollapsed ? '展开引用' : '收起引用'">
+              <a-button
+                type="text"
+                :aria-label="evidenceCollapsed ? '展开引用' : '收起引用'"
+                @click="evidenceCollapsed = !evidenceCollapsed"
+              >
+                <template #icon>
+                  <LeftOutlined v-if="evidenceCollapsed" />
+                  <RightOutlined v-else />
+                </template>
+              </a-button>
+            </a-tooltip>
           </div>
-          <div v-if="activeCitations.length" class="rag-source-list">
+          <div v-if="!evidenceCollapsed && activeCitations.length" class="rag-source-list">
             <button
               v-for="citation in activeCitations"
               :key="citation.chunk_id"
@@ -425,7 +455,7 @@ onMounted(loadKnowledgeBases)
               <p>{{ citation.content }}</p>
             </button>
           </div>
-          <a-empty v-else :image="undefined" description="暂无引用" />
+          <a-empty v-else-if="!evidenceCollapsed" :image="undefined" description="暂无引用" />
         </aside>
       </div>
     </div>
@@ -438,6 +468,10 @@ onMounted(loadKnowledgeBases)
       width="min(320px, 88vw)"
     >
       <a-spin :spinning="historyLoading">
+        <a-button type="primary" block class="rag-new-conversation" @click="newConversation">
+          <template #icon><PlusOutlined /></template>
+          新会话
+        </a-button>
         <div class="rag-history-list rag-history-list-mobile">
           <div
             v-for="item in conversations"

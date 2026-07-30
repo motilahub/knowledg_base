@@ -47,7 +47,10 @@ function navigate({ key }: { key: string }) {
       </a-layout>
     </a-layout>
 
-    <div class="floating-navigation">
+    <div
+      class="floating-navigation"
+      :class="{ 'floating-navigation-chat': route.name === 'chat' }"
+    >
       <a-dropdown
         v-model:open="navigationOpen"
         placement="topLeft"
